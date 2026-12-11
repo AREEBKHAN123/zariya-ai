@@ -232,6 +232,17 @@ def _run(action, tenant, event, st, context_=None):
                      settings=bizctx.profile().get("settings"))
         return {"proposals": [p["id"] for p in ps]}
 
+    if action == "wa_inbound":  # Meta webhook messages, acknowledged by the API Lambda, processed here
+        from .. import wa_bot, whatsapp
+        snd, out = whatsapp.sender(), []
+        for d in event.get("messages", [])[:20]:
+            try:
+                out.append(wa_bot.handle(st, whatsapp.Inbound(**d), snd))
+            except Exception as e:  # one bad message must not drop the others
+                jlog("whatsapp.inbound_error", error=type(e).__name__, detail=str(e)[:200])
+                out.append({"action": "error"})
+        return {"results": out}
+
     raise ValueError(f"unknown action {action}")
 
 

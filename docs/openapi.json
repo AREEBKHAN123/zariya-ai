@@ -2,7 +2,7 @@
  "openapi": "3.0.3",
  "info": {
   "title": "Zariya AI API",
-  "version": "3.0",
+  "version": "3.1",
   "description": "Multi-business agentic ERP layer. Roles per route in x-roles."
  },
  "components": {
@@ -15,6 +15,90 @@
   }
  },
  "paths": {
+  "/api/auth/me": {
+   "get": {
+    "summary": "Signed-in person: email, businesses and roles",
+    "tags": [
+     "account"
+    ],
+    "parameters": [],
+    "x-roles": [
+     "owner",
+     "judge",
+     "staff",
+     "platform_admin",
+     "platform_viewer",
+     "user"
+    ],
+    "security": [
+     {
+      "zariyaKey": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "403": {
+      "description": "role not allowed / conflict"
+     }
+    }
+   }
+  },
+  "/api/onboarding/business": {
+   "post": {
+    "summary": "Create a business; the signed-in person becomes its owner",
+    "tags": [
+     "account"
+    ],
+    "parameters": [],
+    "x-roles": [
+     "user",
+     "owner",
+     "staff"
+    ],
+    "security": [
+     {
+      "zariyaKey": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "403": {
+      "description": "role not allowed / conflict"
+     }
+    }
+   }
+  },
+  "/api/invites/accept": {
+   "post": {
+    "summary": "Join a business with an invite code",
+    "tags": [
+     "account"
+    ],
+    "parameters": [],
+    "x-roles": [
+     "user",
+     "owner",
+     "staff"
+    ],
+    "security": [
+     {
+      "zariyaKey": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "403": {
+      "description": "role not allowed / conflict"
+     }
+    }
+   }
+  },
   "/api/me": {
    "get": {
     "summary": "Who am I: business profile, role, connected ERPs",
@@ -28,6 +112,244 @@
      "staff",
      "platform_admin",
      "platform_viewer"
+    ],
+    "security": [
+     {
+      "zariyaKey": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "403": {
+      "description": "role not allowed / conflict"
+     }
+    }
+   }
+  },
+  "/api/team": {
+   "get": {
+    "summary": "Team: app members, linked WhatsApp numbers, open invites",
+    "tags": [
+     "team"
+    ],
+    "parameters": [],
+    "x-roles": [
+     "owner",
+     "judge",
+     "platform_admin",
+     "platform_viewer",
+     "staff"
+    ],
+    "security": [
+     {
+      "zariyaKey": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "403": {
+      "description": "role not allowed / conflict"
+     }
+    }
+   }
+  },
+  "/api/team/invites": {
+   "post": {
+    "summary": "Invite someone to the business (owner or staff); code shown once",
+    "tags": [
+     "team"
+    ],
+    "parameters": [],
+    "x-roles": [
+     "owner",
+     "platform_admin"
+    ],
+    "security": [
+     {
+      "zariyaKey": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "403": {
+      "description": "role not allowed / conflict"
+     }
+    }
+   }
+  },
+  "/api/team/members/{sub}": {
+   "delete": {
+    "summary": "Remove a member (a business keeps at least one owner)",
+    "tags": [
+     "team"
+    ],
+    "parameters": [
+     {
+      "name": "sub",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "x-roles": [
+     "owner",
+     "platform_admin"
+    ],
+    "security": [
+     {
+      "zariyaKey": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "403": {
+      "description": "role not allowed / conflict"
+     }
+    }
+   }
+  },
+  "/api/team/whatsapp-links": {
+   "post": {
+    "summary": "Code to link a WhatsApp number (send 'LINK <code>' to the Zariya number)",
+    "tags": [
+     "team"
+    ],
+    "parameters": [],
+    "x-roles": [
+     "owner",
+     "staff",
+     "platform_admin",
+     "judge"
+    ],
+    "security": [
+     {
+      "zariyaKey": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "403": {
+      "description": "role not allowed / conflict"
+     }
+    }
+   }
+  },
+  "/api/team/whatsapp/{phone}": {
+   "delete": {
+    "summary": "Unlink a WhatsApp number",
+    "tags": [
+     "team"
+    ],
+    "parameters": [
+     {
+      "name": "phone",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "x-roles": [
+     "owner",
+     "platform_admin"
+    ],
+    "security": [
+     {
+      "zariyaKey": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "403": {
+      "description": "role not allowed / conflict"
+     }
+    }
+   }
+  },
+  "/api/whatsapp/status": {
+   "get": {
+    "summary": "Is real WhatsApp set up; the Zariya number; delivery setting",
+    "tags": [
+     "whatsapp"
+    ],
+    "parameters": [],
+    "x-roles": [
+     "owner",
+     "judge",
+     "staff",
+     "platform_admin",
+     "platform_viewer"
+    ],
+    "security": [
+     {
+      "zariyaKey": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "403": {
+      "description": "role not allowed / conflict"
+     }
+    }
+   }
+  },
+  "/api/whatsapp/messages": {
+   "get": {
+    "summary": "WhatsApp outbox of this business with delivery status",
+    "tags": [
+     "whatsapp"
+    ],
+    "parameters": [],
+    "x-roles": [
+     "owner",
+     "judge",
+     "platform_admin",
+     "platform_viewer"
+    ],
+    "security": [
+     {
+      "zariyaKey": []
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "OK"
+     },
+     "403": {
+      "description": "role not allowed / conflict"
+     }
+    }
+   }
+  },
+  "/api/whatsapp/simulate": {
+   "post": {
+    "summary": "Send a message as if from WhatsApp (same bot, replies returned, nothing leaves AWS)",
+    "tags": [
+     "whatsapp"
+    ],
+    "parameters": [],
+    "x-roles": [
+     "owner",
+     "judge",
+     "staff",
+     "platform_admin"
     ],
     "security": [
      {
@@ -1857,19 +2179,6 @@
     }
    }
   },
-  "/api/guardrails/layers": {
-   "get": {
-    "summary": "public",
-    "tags": [
-     "public"
-    ],
-    "responses": {
-     "200": {
-      "description": "OK"
-     }
-    }
-   }
-  },
   "/api/health": {
    "get": {
     "summary": "public",
@@ -1885,6 +2194,56 @@
   },
   "/api/demo/session": {
    "post": {
+    "summary": "public",
+    "tags": [
+     "public"
+    ],
+    "responses": {
+     "200": {
+      "description": "OK"
+     }
+    }
+   }
+  },
+  "/api/whatsapp/webhook": {
+   "post": {
+    "summary": "public",
+    "tags": [
+     "public"
+    ],
+    "responses": {
+     "200": {
+      "description": "OK"
+     }
+    }
+   },
+   "get": {
+    "summary": "public",
+    "tags": [
+     "public"
+    ],
+    "responses": {
+     "200": {
+      "description": "OK"
+     }
+    }
+   }
+  },
+  "/api/guardrails/layers": {
+   "get": {
+    "summary": "public",
+    "tags": [
+     "public"
+    ],
+    "responses": {
+     "200": {
+      "description": "OK"
+     }
+    }
+   }
+  },
+  "/api/auth/config": {
+   "get": {
     "summary": "public",
     "tags": [
      "public"

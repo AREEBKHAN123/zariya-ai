@@ -150,6 +150,43 @@ def _drop_double_payments(events: list[dict], line_lookup: dict | None = None) -
     return out
 
 
+_NUM_TOKEN = re.compile(r"(?i)\d[\d,]*(?:\.\d+)?\s*(?:k|hazar|hazaar|hzr|lakh|lac)?\b")
+
+
+def _numbers_written(raw: str) -> list[float]:
+    """Every amount written in the source text ("4.5k" -> 4500, "10 hazar" -> 10000, "2,000" -> 2000)."""
+    out = []
+    for tok in _NUM_TOKEN.findall(raw or ""):
+        v = parse_number(tok)
+        if v is not None:
+            out.append(round(v, 2))
+    return out
+
+
+def _ground_rates(events: list[dict], line_lookup: dict | None) -> list[str]:
+    """Numbers come from the text, not the model. A line rate is kept only if it is written in the source line,
+    and a number written once as the cash paid ("2000 cash mila") is not also the rate. Otherwise the rate is
+    dropped and the item's last known price is used (shown in the X-ray). Returns notes for the X-ray."""
+    notes = []
+    for e in events:
+        if e.get("kind") not in ("sale", "purchase"):
+            continue
+        raw = (line_lookup or {}).get(int(e.get("source_line", -1)), ("", ""))[1]
+        if not raw:
+            continue
+        written = _numbers_written(raw)
+        paid = parse_number(e.get("paid"))
+        for l in e.get("lines", []):
+            rate = parse_number(l.get("rate"))
+            if rate is None:
+                continue
+            seen = sum(1 for w in written if abs(w - rate) < 0.01)
+            if seen == 0 or (paid is not None and abs(paid - rate) < 0.01 and seen < 2):
+                notes.append(f"rate {l.get('rate')} for {l.get('item')} is not written as a price in the message")
+                l["rate"] = None
+    return notes
+
+
 # ------------------------------------------------------------------ events -> canonical
 def events_to_dataset(events: list[dict], line_lookup: dict[int, tuple[str, str]], source: str, file: str,
                       ds: Dataset | None = None, default_date: str = "2026-12-01") -> Dataset:
@@ -157,6 +194,8 @@ def events_to_dataset(events: list[dict], line_lookup: dict[int, tuple[str, str]
     ds = ds or Dataset()
     res = Resolver.for_ds(ds)
     events = _drop_double_payments(events, line_lookup)
+    for note in _ground_rates(events, line_lookup):
+        ds.warnings.append(f"{file}: {note}")
     for e in events:
         n = int(e.get("source_line", 0))
         d_iso, raw = line_lookup.get(n, (default_date, ""))

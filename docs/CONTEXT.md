@@ -4,6 +4,12 @@ Short record of *why* things are the way they are. Newest first.
 
 | Date (PKT) | Decision | Why |
 |---|---|---|
+| 2026-12-11 late | **Real WhatsApp = Meta WhatsApp Cloud API, free test number** (Areeb). One Zariya number for all businesses; phones linked with a 6-digit `LINK` code proven by sending it from that phone; routing by sender. Config in Secrets Manager `unseen/platform/whatsapp` (Terraform seeds only the verify token, `ignore_changes`). | Free, no Meta verification needed to start; AWS End User Messaging Social needs a verified business number. One number = no per-business Meta setup. |
+| 2026-12-11 late | Approvals on WhatsApp are **reply buttons** (`ap:/cf:/rj:<proposal>`), honoured only from an owner's linked number; the same `sync.decide` + optimistic concurrency as the web, so a double tap writes once. Webhook acknowledges fast and hands messages to the worker (`wa_inbound`); dedupe on `WAIN#<message id>`. | Owner decides from the phone; Meta retries slow webhooks. |
+| 2026-12-11 late | Customer messages follow the business setting `customer_delivery`: `simulated` (default) / `owner_test` / `live`. | Sending to a customer is the riskiest action; the owner opts in. |
+| 2026-12-11 late | **App sign-in = Amazon Cognito** (email, SRP, no client secret, 1 h tokens, revocation) verified in the Lambda with PyJWT + JWKS; **business membership and roles in DynamoDB** (`USER#<sub>`, `MEMBER#<sub>`), invites hashed `INVITE#<sha>` single-use, 7 days, optional email lock. Only `platform_admin` is a Cognito group. Access keys + judge sessions unchanged. Local dev uses an HS256 dev issuer (`ZARIYA_DEV_AUTH=1`, refused unless the local store is on). | One person can own one shop and work in another; no Cognito schema change per business. |
+| 2026-12-11 late | **New UI: React + Vite + TypeScript + Tailwind** in `frontend/` (Areeb). Design: khata ledger home, "parchi" approval slips, navy/green from the logo, Bricolage Grotesque + Instrument Sans. Old `web/` stays for the CloudFront standby. `amazon-cognito-identity-js` **v10** (new API, `CognitoAuth`) with sessionStorage. | Partner rebuilds the UI; v10 is the current major version. |
+| 2026-12-11 late | Sync: a rate the model returns is kept only if that number is written in the message, and not if it is the cash amount (`extract/events.py::_ground_rates`). | Nova read "10 Dalda ... 2000 cash mila" as rate 2000. |
 | 2026-12-11 | **Scope v3 approved and built** (multi-business platform, Zariya Agent, Guardrails 2.0, admin API, Dolibarr, network/drift/money twists). Terraform apply allowed without asking each time, except anything that adds cost. | Yaseen's direction: agentic layer over any ERP, many businesses, admin monitoring, backend only (partner rebuilds UI). |
 | 2026-12-11 | **Roles per route** in one table (`service/api.py::ROUTES`); the same table generates the OpenAPI spec. Admin keys act inside a business only with `x-zariya-tenant`, and every write there is audited (`admin.act_in_business`). | One place to review permissions; the partner's UI gets an accurate spec. |
 | 2026-12-11 | **Per-request business context** (`context.py`, contextvars) replaces config globals; reset at the end of every request/worker run. | A warm Lambda must never carry business A's profile into business B's request (a real test leak was found and fixed). |
@@ -66,3 +72,15 @@ Short record of *why* things are the way they are. Newest first.
 - One-click links `#key=...` (fragment, never sent to a server) for the app and admin; the key is removed from the address bar.
 - Anthropic use-case form: skipped by Yaseen; Nova Pro stays the model.
 - **Planned, not built:** "Zariya Switch" ERP-to-ERP migration + integration, `docs/PLAN_V4_ERP_TO_ERP.md`. Wait for Yaseen's "proceed" after he tests.
+
+## 2026-12-11 late: WhatsApp, sign-in, new UI (Areeb's session) - NOT deployed
+- Built and tested locally only (86 tests). Nothing applied or deployed, nothing pushed.
+- **Blocker found:** the live Lambdas (updated 21:22 PKT) run code that is **not in GitHub**: `switch.py` (Zariya Switch),
+  dual-run bridges (`/api/bridges`, schedule `unseen-bridges` every 15 min), and adapter/reconcile changes (~700 lines).
+  Deploying this checkout, or `terraform apply` from it, would remove them. Yaseen must push that work first; then merge.
+  A copy of the live code is in `build/live-snapshot-2026-12-11/` (gitignored) and the plan in `build/terraform-plan-2026-12-11.txt`.
+- Terraform (validated, plan reviewed, not applied): new module `auth` (Cognito pool + SPA client + `platform_admin` group),
+  secret `unseen/platform/whatsapp`, Lambda env `ZARIYA_COGNITO_POOL_ID/CLIENT_ID`, `ZARIYA_WA_SECRET`, IAM read on that secret.
+  The plan also tightens the CloudFront minimum TLS to TLSv1.2_2021 (drift).
+- To go live after the merge: build Lambda, plan, apply; `python scripts/deploy_web.py`; create a first admin with
+  `aws cognito-idp admin-add-user-to-group --group-name platform_admin`; fill the WhatsApp secret (docs/WHATSAPP_SETUP.md).

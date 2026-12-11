@@ -1,6 +1,8 @@
 """HTTP API Lambda (API Gateway HTTP API, payload v2; also served by scripts/dev_server.py locally).
 
-Auth: every request carries `x-zariya-key`, which resolves to (business, role):
+Auth: a signed-in person sends `Authorization: Bearer <Cognito ID token>` (see auth.py; business + role come from
+Zariya's membership registry, `x-zariya-tenant` picks one of several businesses). Keys still work for demos/automation:
+every other request carries `x-zariya-key`, which resolves to (business, role):
   zk_...        a business key from the registry (owner or staff), stored hashed
   demo keys     the long-lived demo key(s) from Secrets Manager (owner of the demo business)
   admin keys    the platform admin key; `x-zariya-tenant: <business>` acts inside one business (audited)
@@ -18,7 +20,7 @@ import re
 import time
 from pathlib import Path
 
-from .. import config, context, platform, policy
+from .. import auth, config, context, platform, policy
 from ..adapters import registry
 from ..store import default_store, new_id
 from .common import adapter, jlog, load_links, load_master, merge_master, save_links, save_master, sm
@@ -131,11 +133,22 @@ def _safe_name(name: str) -> str:
 
 
 # ------------------------------------------------------------------ route table (permissions + OpenAPI)
-O, J, S, A, V = "owner", "judge", "staff", "platform_admin", "platform_viewer"
+O, J, S, A, V, U = "owner", "judge", "staff", "platform_admin", "platform_viewer", "user"
 BIZ_READ = (O, J, A, V)
 BIZ_ACT = (O, J, A)
 ROUTES: list[tuple[str, str, tuple, str, str]] = [
+    ("GET", "/api/auth/me", (O, J, S, A, V, U), "Signed-in person: email, businesses and roles", "account"),
+    ("POST", "/api/onboarding/business", (U, O, S), "Create a business; the signed-in person becomes its owner", "account"),
+    ("POST", "/api/invites/accept", (U, O, S), "Join a business with an invite code", "account"),
     ("GET", "/api/me", (O, J, S, A, V), "Who am I: business profile, role, connected ERPs", "business"),
+    ("GET", "/api/team", BIZ_READ + (S,), "Team: app members, linked WhatsApp numbers, open invites", "team"),
+    ("POST", "/api/team/invites", (O, A), "Invite someone to the business (owner or staff); code shown once", "team"),
+    ("DELETE", "/api/team/members/{sub}", (O, A), "Remove a member (a business keeps at least one owner)", "team"),
+    ("POST", "/api/team/whatsapp-links", (O, S, A, J), "Code to link a WhatsApp number (send 'LINK <code>' to the Zariya number)", "team"),
+    ("DELETE", "/api/team/whatsapp/{phone}", (O, A), "Unlink a WhatsApp number", "team"),
+    ("GET", "/api/whatsapp/status", (O, J, S, A, V), "Is real WhatsApp set up; the Zariya number; delivery setting", "whatsapp"),
+    ("GET", "/api/whatsapp/messages", BIZ_READ, "WhatsApp outbox of this business with delivery status", "whatsapp"),
+    ("POST", "/api/whatsapp/simulate", (O, J, S, A), "Send a message as if from WhatsApp (same bot, replies returned, nothing leaves AWS)", "whatsapp"),
     ("GET", "/api/settings", BIZ_READ, "Business settings (shadow mode, approval threshold, risk alerts, agent limits)", "business"),
     ("PUT", "/api/settings", (O, A), "Change business profile/settings (audited, before/after)", "business"),
     ("POST", "/api/keys", (O, A), "Issue a staff key for this business (shown once)", "business"),
@@ -196,7 +209,9 @@ ROUTES: list[tuple[str, str, tuple, str, str]] = [
     ("GET", "/api/admin/audit", (A, V), "Audit log of a business (?tenant=) or the platform; the read is audited", "admin"),
     ("GET", "/api/admin/guardrails", (A, V), "Guardrail events across businesses", "admin"),
 ]
-PUBLIC = {("GET", "/api/health"), ("POST", "/api/demo/session"), ("GET", "/api/openapi.json"), ("GET", "/api/guardrails/layers")}
+PUBLIC = {("GET", "/api/health"), ("POST", "/api/demo/session"), ("GET", "/api/openapi.json"), ("GET", "/api/guardrails/layers"),
+          ("GET", "/api/auth/config"), ("GET", "/api/whatsapp/webhook"), ("POST", "/api/whatsapp/webhook")}
+USER_PATHS = {"/api/auth/me", "/api/onboarding/business", "/api/invites/accept"}  # work before a person has a business
 _COMPILED = [(m, re.compile("^" + re.sub(r"\{[a-z]+\}", r"([A-Za-z0-9_.:-]+)", p) + "$"), roles, p) for m, p, roles, _, _ in ROUTES]
 
 
@@ -216,7 +231,7 @@ def openapi() -> dict:
                                               "responses": {"200": {"description": "OK"}, "403": {"description": "role not allowed / conflict"}}}
     for m, p in PUBLIC:
         paths.setdefault(p, {})[m.lower()] = {"summary": "public", "tags": ["public"], "responses": {"200": {"description": "OK"}}}
-    return {"openapi": "3.0.3", "info": {"title": "Zariya AI API", "version": "3.0",
+    return {"openapi": "3.0.3", "info": {"title": "Zariya AI API", "version": "3.1",
                                          "description": "Multi-business agentic ERP layer. Roles per route in x-roles."},
             "components": {"securitySchemes": {"zariyaKey": {"type": "apiKey", "in": "header", "name": "x-zariya-key"}}},
             "paths": paths}
@@ -232,6 +247,8 @@ def handler(event, context_=None):
     raw = event.get("body") or ""
     if event.get("isBase64Encoded"):
         raw = base64.b64decode(raw).decode()
+    if path == "/api/whatsapp/webhook":
+        return _whatsapp_webhook(method, raw, headers, query)
     try:
         body = json.loads(raw) if raw else {}
     except json.JSONDecodeError:
@@ -244,22 +261,42 @@ def handler(event, context_=None):
         return resp(200, openapi())
     if path == "/api/guardrails/layers":
         return resp(200, {"layers": policy.LAYERS})
+    if path == "/api/auth/config":
+        return resp(200, auth.public_config())
+    if method == "POST" and path == "/api/auth/dev/login" and auth.dev_enabled():  # local dev server only
+        admin = body.get("email", "").strip().lower() in [e.strip().lower() for e in os.environ.get("ZARIYA_DEV_ADMINS", "").split(",") if e]
+        try:
+            return resp(200, {"id_token": auth.dev_issue(body.get("email", ""), body.get("name", ""), [auth.ADMIN_GROUP] if admin else [])})
+        except ValueError as e:
+            return resp(400, {"error": str(e)})
     if method == "POST" and path == "/api/demo/session":
         return _demo_session(event, body, t0)
     key = headers.get("x-zariya-key", "")
-    who = resolve(key, headers.get("x-zariya-tenant", ""))
+    bearer = headers.get("authorization", "")
+    claims = None
+    if bearer.lower().startswith("bearer ") and not key:
+        try:
+            claims = auth.verify(bearer[7:].strip())
+        except auth.AuthError as e:
+            return resp(401, {"error": f"sign in again ({e})"})
+        who = auth.resolve(store(), claims, headers.get("x-zariya-tenant", ""))
+    else:
+        who = resolve(key, headers.get("x-zariya-tenant", ""))
     if not who:
         return resp(401, {"error": "session expired or invalid access key" if key.startswith("zs1.") else "missing or invalid access key"})
     tenant, role = who
+    context.set_claims(claims)
     roles = allowed_roles(method, path)
     if roles is None:
         return resp(404, {"error": f"no route {method} {path}"})
     if role not in roles:
         return resp(403, {"error": f"role '{role}' cannot call {method} {path}"})
     is_admin_route = path.startswith("/api/admin/")
-    if not is_admin_route and tenant == platform.PLATFORM:
+    if not is_admin_route and tenant == platform.PLATFORM and path not in USER_PATHS:
         return resp(400, {"error": "admin key: send x-zariya-tenant: <business id> to act inside a business"})
     actor = f"{tenant}:{role}" if role not in (A, V) else f"platform:{role}"
+    if claims:
+        actor += f":{claims.get('email') or claims['sub']}"
     st = store()
     profile = platform.get_profile(st, tenant) if tenant != platform.PLATFORM else {}
     context.bind(tenant, role, profile)
@@ -324,6 +361,8 @@ def route(method: str, path: str, body: dict, tenant: str, actor: str, role: str
 
     if path.startswith("/api/admin/"):
         return admin_route(method, path, body, actor, role, query)
+    if path in USER_PATHS or path.startswith(("/api/team", "/api/whatsapp/")):
+        return account_route(st, method, path, body, tenant, actor, role)
 
     # ---------- business profile ----------
     if method == "GET" and path == "/api/me":
@@ -523,7 +562,7 @@ def route(method: str, path: str, body: dict, tenant: str, actor: str, role: str
         fs = ins["findings"]
         trim = lambda c: c | {"promise_log": c.get("promise_log", [])[-5:]}  # noqa: E731
         decided = {d["finding"]: d for d in st.query(tenant, "FINDING#", limit=1000)}
-        return resp(200, {"as_of": ins["as_of"], "job": ins.get("job"), "summary": ins["summary"],
+        return resp(200, {"as_of": ins["as_of"], "job": ins.get("job"), "summary": ins["summary"], "daily": ins.get("daily", {}),
                           "findings": {k: [f | {"decision_by_owner": decided.get(f["id"])} for f in fs if f["kind"] == k][:150]
                                        for k in ("leakage", "mismatch", "payment_not_in_books")},
                           "credit": [trim(c) for c in ins["credit"][:300]]})
@@ -740,6 +779,128 @@ def network_route(st, method: str, path: str, body: dict, tenant: str, actor: st
     if (g := m(r"^/api/network/links/(L-[0-9a-f]{10})/items/(N-[0-9a-f]{10})/decide$", path)) and method == "POST":
         return resp(200, network.decide_item(st, tenant, g[1], g[2], str(body.get("decision")), actor, str(body.get("note", ""))))
     return resp(404, {"error": f"no route {method} {path}"})
+
+
+# ------------------------------------------------------------------ accounts, team, WhatsApp
+def _memberships(st, claims: dict | None) -> list[dict]:
+    if not claims or auth.is_admin(claims):
+        return []
+    u = auth.user(st, claims)
+    return [{"tenant": t, "role": r, "business": platform.get_profile(st, t).get("name", t)} for t, r in sorted((u.get("memberships") or {}).items())]
+
+
+def account_route(st, method: str, path: str, body: dict, tenant: str, actor: str, role: str) -> dict:
+    m = re.match
+    claims = context.claims()
+    if method == "GET" and path == "/api/auth/me":
+        return resp(200, {"signed_in": bool(claims), "email": (claims or {}).get("email"), "name": (claims or {}).get("name"),
+                          "admin": bool(claims and auth.is_admin(claims)), "tenant": None if tenant == platform.PLATFORM else tenant,
+                          "role": role, "memberships": _memberships(st, claims)})
+    if path in ("/api/onboarding/business", "/api/invites/accept"):
+        if not claims:
+            raise PermissionError("sign in first (access keys cannot create businesses)")
+        if path == "/api/onboarding/business":
+            p, _u = auth.create_business(st, claims, body)
+            return resp(200, {"tenant": p["id"], "business": p["name"], "role": "owner"})
+        mem = auth.accept_invite(st, claims, str(body.get("code", "")))
+        return resp(200, {"tenant": mem["tenant"], "business": platform.get_profile(st, mem["tenant"]).get("name"), "role": mem["role"]})
+
+    # ---------- team ----------
+    if method == "GET" and path == "/api/team":
+        t = auth.team(st, tenant)
+        if role == S:  # staff see who is on the team, not phone numbers or invites
+            t = {"members": [{k: x.get(k) for k in ("name", "role")} for x in t["members"]], "whatsapp": [], "invites": []}
+        else:
+            for w in t["whatsapp"]:
+                w["phone_id"], w["phone"] = w["phone"], w["phone_masked"]  # the id is needed to unlink; the UI shows the mask
+        return resp(200, t)
+    if method == "POST" and path == "/api/team/invites":
+        return resp(200, auth.create_invite(st, tenant, str(body.get("role", "staff")), actor, str(body.get("email", ""))))
+    if (g := m(r"^/api/team/members/([A-Za-z0-9_-]+)$", path)) and method == "DELETE":
+        return resp(200, auth.remove_member(st, tenant, g[1], actor))
+    if method == "POST" and path == "/api/team/whatsapp-links":
+        want = "owner" if body.get("role") == "owner" else "staff"
+        if role == S and want == "owner":
+            raise PermissionError("staff can only link a staff number")
+        # judges may link their own phone as the demo business's owner, to see approvals arrive on WhatsApp
+        sub = (claims or {}).get("sub", "") if body.get("self") else ""
+        name = str(body.get("name") or (claims or {}).get("name") or ("owner" if want == "owner" else "staff"))
+        out = auth.create_phone_link(st, tenant, want, name, actor, sub=sub)
+        from .. import whatsapp
+        return resp(200, out | {"zariya_number": whatsapp.status()["display_number"], "whatsapp_configured": whatsapp.configured()})
+    if (g := m(r"^/api/team/whatsapp/(\d{10,15})$", path)) and method == "DELETE":
+        return resp(200, auth.unlink_phone(st, tenant, g[1], actor))
+
+    # ---------- WhatsApp ----------
+    from .. import whatsapp
+    if method == "GET" and path == "/api/whatsapp/status":
+        settings = _settings(tenant)
+        linked = st.query(tenant, "WASTAFF#", limit=500)
+        return resp(200, whatsapp.status() | {"customer_delivery": settings.get("customer_delivery", "simulated"),
+                                              "notify_owner": settings.get("whatsapp_notify_owner", True),
+                                              "linked_numbers": len(linked), "owner_numbers": sum(1 for x in linked if x.get("role") == "owner")})
+    if method == "GET" and path == "/api/whatsapp/messages":
+        return resp(200, {"messages": st.query(tenant, "OUTBOX#", limit=100)})
+    if method == "POST" and path == "/api/whatsapp/simulate":
+        from .. import wa_bot
+        as_role = "staff" if role == S or body.get("as") == "staff" else "owner"
+        name = str(body.get("name") or ("Owner" if as_role == "owner" else "Staff"))[:40]
+        snd = whatsapp.CollectSender()
+        ib = whatsapp.Inbound(id=new_id("SIM"), sender="sim-" + as_role, type="text", text=str(body.get("text", ""))[:2000],
+                              button_id=str(body.get("button_id", ""))[:100], profile_name=name)
+        if body.get("photo_key"):
+            k = str(body["photo_key"])
+            if not k.startswith(f"tenants/{tenant}/"):
+                policy.record(st, tenant, layer="tenant-scope", reason="photo key of another business", actor=actor, source="whatsapp-sim")
+                raise PermissionError("cross-tenant key")
+            data = st.get_blob(tenant, k, as_json=False)
+            if data is None:
+                raise ValueError("photo not found")
+            ib.type, ib.media_id, ib.mime = "image", "sim-media", "image/" + ("png" if k.lower().endswith(".png") else "jpeg")
+            snd.media_store["sim-media"] = (data, ib.mime)
+        if not (ib.text or ib.button_id or ib.media_id):
+            raise ValueError("empty message")
+        res = wa_bot.handle(st, ib, snd, who={"tenant": tenant, "role": as_role, "name": name, "phone": ib.sender})
+        context.bind(tenant, role, platform.get_profile(st, tenant))  # handle() resets the context when it is done
+        return resp(200, {"result": res, "replies": snd.sent, "simulated": True})
+    return resp(404, {"error": f"no route {method} {path}"})
+
+
+def _whatsapp_webhook(method: str, raw: str, headers: dict, query: dict) -> dict:
+    """Meta's webhook. GET = subscription handshake; POST = signed events, acknowledged fast and processed by the
+    worker (Meta retries anything slower than a few seconds; duplicates are dropped by message id)."""
+    from .. import wa_bot, whatsapp
+    if method == "GET":
+        challenge = whatsapp.verify_subscription(query)
+        if challenge is None:
+            return resp(403, {"error": "verify token mismatch"})
+        return {"statusCode": 200, "headers": {"content-type": "text/plain"}, "body": challenge}
+    if method != "POST":
+        return resp(405, {"error": "method not allowed"})
+    if not whatsapp.verify_signature(raw.encode("utf-8"), headers.get("x-hub-signature-256", "")):
+        jlog("whatsapp.bad_signature", size=len(raw))
+        return resp(401, {"error": "bad signature"})
+    try:
+        payload = json.loads(raw or "{}")
+    except json.JSONDecodeError:
+        return resp(400, {"error": "invalid json"})
+    msgs, stats = whatsapp.parse_webhook(payload)
+    st = store()
+    for s_ in stats:
+        try:
+            wa_bot.on_status(st, s_)
+        except Exception as e:
+            jlog("whatsapp.status_error", error=type(e).__name__)
+    if msgs:
+        from dataclasses import asdict
+        ev = {"action": "wa_inbound", "tenant": platform.PLATFORM, "messages": [asdict(x) for x in msgs]}
+        if config.WORKER_FUNCTION:
+            _lambda().invoke(FunctionName=config.WORKER_FUNCTION, InvocationType="Event", Payload=json.dumps(ev).encode())
+        else:
+            from .worker import handler as worker
+            worker(ev)
+    jlog("whatsapp.webhook", messages=len(msgs), statuses=len(stats))
+    return resp(200, {"ok": True})
 
 
 # ------------------------------------------------------------------ platform admin

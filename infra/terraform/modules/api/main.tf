@@ -21,6 +21,14 @@ variable "front_doors" {
   default     = ""
   description = "name=url,... of every web front door (Amplify primary, CloudFront standby) for the DR status page"
 }
+variable "cognito_pool_id" { # empty = app sign-in off (access keys and the demo still work)
+  type    = string
+  default = ""
+}
+variable "cognito_client_id" {
+  type    = string
+  default = ""
+}
 variable "log_retention_days" {
   type    = number
   default = 30
@@ -55,6 +63,9 @@ locals {
     ZARIYA_ERP_WRITE_THREADS      = "4"
     ZARIYA_KMS_KEY_ARN            = var.kms_key_arn
     ZARIYA_FRONT_DOORS            = var.front_doors
+    ZARIYA_COGNITO_POOL_ID        = var.cognito_pool_id
+    ZARIYA_COGNITO_CLIENT_ID      = var.cognito_client_id
+    ZARIYA_WA_SECRET              = aws_secretsmanager_secret.whatsapp.name
   }
 }
 
@@ -82,6 +93,28 @@ resource "aws_secretsmanager_secret_version" "demo_keys" {
     admin_keys     = { (random_password.admin.result) = "platform_admin" }
     session_secret = random_password.session.result
   })
+}
+
+# ---------- WhatsApp (Meta Cloud API) ----------
+# One Zariya number for every business; senders are routed by their verified phone. The operator pastes
+# access_token, app_secret, phone_number_id and display_number into this secret (docs/WHATSAPP_SETUP.md).
+# Until then WhatsApp reports "not configured" and the in-app simulator is used. Terraform only seeds the
+# verify token and never overwrites what the operator puts in.
+resource "random_password" "wa_verify" {
+  length  = 32
+  special = false
+}
+resource "aws_secretsmanager_secret" "whatsapp" {
+  name       = "${var.name}/platform/whatsapp"
+  kms_key_id = var.kms_key_arn
+}
+resource "aws_secretsmanager_secret_version" "whatsapp" {
+  secret_id = aws_secretsmanager_secret.whatsapp.id
+  secret_string = jsonencode({
+    verify_token    = random_password.wa_verify.result, access_token = "", app_secret = "",
+    phone_number_id = "", display_number = "", reminder_template = "", template_lang = "en"
+  })
+  lifecycle { ignore_changes = [secret_string] }
 }
 
 # ---------- IAM ----------
@@ -131,6 +164,11 @@ data "aws_iam_policy_document" "common" {
     sid       = "TenantErpSecrets"
     actions   = ["secretsmanager:GetSecretValue", "secretsmanager:PutSecretValue"] # Put: OAuth refresh-token rotation
     resources = [local.tenant_secrets]
+  }
+  statement {
+    sid       = "WhatsAppConfig" # api: webhook signature + sends; worker: inbound messages and photos
+    actions   = ["secretsmanager:GetSecretValue"]
+    resources = [aws_secretsmanager_secret.whatsapp.arn]
   }
   statement {
     sid       = "Bedrock"

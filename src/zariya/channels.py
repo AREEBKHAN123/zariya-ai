@@ -31,10 +31,21 @@ class WhatsAppSim:
         return msg
 
 
-CHANNELS: dict[str, Channel] = {"whatsapp-sim": WhatsAppSim()}
+class WhatsApp:
+    """Owner-approved customer messages through the business's delivery setting: in-app outbox ("simulated"),
+    the owner's own WhatsApp labelled with the real recipient ("owner_test"), or the customer's WhatsApp ("live").
+    Meta's WhatsApp Cloud API when configured (wa_bot.send_to_customer); the simulated outbox otherwise."""
+    key = "whatsapp"
+
+    def send(self, store: Store, tenant: str, to: dict, text: str, *, approval_id: str, actor: str) -> dict:
+        from .wa_bot import send_to_customer
+        return send_to_customer(store, tenant, to, text, approval_id=approval_id, actor=actor)
 
 
-def channel(key: str = "whatsapp-sim") -> Channel:
+CHANNELS: dict[str, Channel] = {"whatsapp-sim": WhatsAppSim(), "whatsapp": WhatsApp()}
+
+
+def channel(key: str = "whatsapp") -> Channel:
     if key not in CHANNELS:
         raise ValueError(f"unknown channel {key}")
     return CHANNELS[key]

@@ -64,22 +64,29 @@ module "ai" {
   kms_key_arn = module.security.kms_key_arn
 }
 
+module "auth" {
+  source = "../../modules/auth"
+  name   = var.name
+}
+
 module "api" {
   # literal URLs: the web modules depend on the API, so their outputs cannot flow back here
-  front_doors   = "amplify=https://main.dmu9vgoho7rgs.amplifyapp.com,cloudfront=https://d226znrby6i946.cloudfront.net"
-  source        = "../../modules/api"
-  name          = var.name
-  zip_path      = "${path.root}/../../../../build/lambda.zip"
-  table_name    = module.data.table_name
-  table_arn     = module.data.table_arn
-  bucket        = module.storage.bucket
-  bucket_arn    = module.storage.bucket_arn
-  kms_key_arn   = module.security.kms_key_arn
-  tenant_id     = var.demo_tenant_id
-  models_strong = var.models_strong
-  models_fast   = var.models_fast
-  default_erps  = "odoo,erpnext"
-  own_business  = "Al-Noor Traders" # demo tenant profile (fictional)
+  front_doors       = "amplify=https://main.dmu9vgoho7rgs.amplifyapp.com,cloudfront=https://d226znrby6i946.cloudfront.net"
+  source            = "../../modules/api"
+  name              = var.name
+  zip_path          = "${path.root}/../../../../build/lambda.zip"
+  table_name        = module.data.table_name
+  table_arn         = module.data.table_arn
+  bucket            = module.storage.bucket
+  bucket_arn        = module.storage.bucket_arn
+  kms_key_arn       = module.security.kms_key_arn
+  tenant_id         = var.demo_tenant_id
+  models_strong     = var.models_strong
+  models_fast       = var.models_fast
+  default_erps      = "odoo,erpnext"
+  own_business      = "Al-Noor Traders" # demo tenant profile (fictional)
+  cognito_pool_id   = module.auth.user_pool_id
+  cognito_client_id = module.auth.client_id
   guardrails = {
     user_id      = module.ai.user_guardrail_id
     user_version = module.ai.user_guardrail_version

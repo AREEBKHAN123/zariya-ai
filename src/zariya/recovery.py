@@ -119,10 +119,11 @@ def decide(store: Store, tenant: str, rid: str, decision: str, actor: str, text:
     approval = new_id("A")
     store.audit(tenant, actor, "recovery.approve", {"draft": rid, "approval": approval, "party": r["party"], "amount": r["outstanding"],
                                                      "edited": edited})
-    msg = channel("whatsapp-sim").send(store, tenant, {"party_id": r["party_id"], "name": r["party"], "phone": r.get("phone")},
-                                       r["text"], approval_id=approval, actor=actor)
+    msg = channel("whatsapp").send(store, tenant, {"party_id": r["party_id"], "name": r["party"], "phone": r.get("phone"),
+                                                   "amount": r["outstanding"]}, r["text"], approval_id=approval, actor=actor)
     r |= {"status": "sent", "approval_id": approval, "message_id": msg["id"], "channel": msg["channel"], "decided_by": actor,
-          "sent_at": msg["at"], "sent_on": msg["at"][:10], "edited": edited}
+          "sent_at": msg["at"], "sent_on": msg["at"][:10], "edited": edited, "delivery": msg.get("delivery", "simulated"),
+          "delivery_status": msg.get("status")}
     store.put(tenant, f"RECOVERY#{rid}", r)
     return r
 

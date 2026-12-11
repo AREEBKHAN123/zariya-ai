@@ -56,3 +56,22 @@ def test_execute_idempotent_with_links():
     erp2 = FakeERP()
     execute(ds, erp2, existing_links=out["links"])
     assert erp2.calls.count("party") == 0  # already linked: no duplicate customers
+
+
+def test_model_rate_must_be_written_in_the_message():
+    """Nova returned rate=2000 for '10 Dalda 5kg diye 2000 cash mila' (the cash amount). Code drops it."""
+    from zariya.extract.events import events_to_dataset
+    raw = "owner: Rashid ko 10 Dalda 5kg diye 2000 cash mila"
+    ev = [{"kind": "sale", "party": "Rashid", "source_line": 1, "confidence": 1, "paid": "2000",
+           "lines": [{"item": "Dalda", "qty": "10", "unit": "5kg", "rate": "2000"}]}]
+    ds = events_to_dataset(ev, {1: ("2026-12-11", raw)}, "whatsapp", "t")
+    assert ds.sales[0].lines[0].rate != 2000 and ds.sales[0].paid == 2000
+    # a rate that IS written stays
+    ev2 = [{"kind": "sale", "party": "Usman", "source_line": 1, "paid": "10 hazar",
+            "lines": [{"item": "Pak Fan", "qty": "3", "rate": "9500"}]}]
+    ds2 = events_to_dataset(ev2, {1: ("2026-12-11", "Usman ko 3 Pak Fan 9500 wale diye, 10 hazar cash mila")}, "whatsapp", "t")
+    assert ds2.sales[0].lines[0].rate == 9500 and ds2.sales[0].paid == 10000
+    # an invented rate (not in the text) is dropped
+    ev3 = [{"kind": "sale", "party": "Ali", "source_line": 1, "lines": [{"item": "Cheeni", "qty": "2", "rate": "4.5k"}]}]
+    ds3 = events_to_dataset(ev3, {1: ("2026-12-11", "Ali ko 2 bori cheeni di 4.5k wali")}, "whatsapp", "t")
+    assert ds3.sales[0].lines[0].rate == 4500

@@ -1,8 +1,35 @@
 ZARIYA AI - PROGRESS + TEST GUIDE
-Last update: 2026-12-11 night PKT
+Last update: 2026-12-11 23:45 PKT (Areeb's session: WhatsApp, sign-in, new UI)
 Submission deadline: Sat 12 Dec, 09:00 PKT (slides, video and submission deferred by Yaseen for now)
 PRIVATE FILE: it holds access keys and ERP passwords. Do not share it or put it in GitHub.
 (The repo copy docs/PROGRESS.md has the keys removed.)
+
+######################################################################################
+#  0. NEW TONIGHT (Areeb) - BUILT AND TESTED LOCALLY, NOT DEPLOYED, NOT PUSHED
+######################################################################################
+DECISIONS WAITING:
+ a) BLOCKER: live AWS runs code that is NOT in GitHub (Zariya Switch + bridges, deployed 21:22 PKT).
+    Yaseen: push that work. Until it is merged, nobody deploys or runs terraform apply from Areeb's checkout,
+    or the Switch/bridges go away. (Copy of the live code: build/live-snapshot-2026-12-11/, gitignored.)
+ b) After the merge: OK to terraform apply? Plan = 6 add (Cognito pool + client + admin group, WhatsApp secret),
+    6 change (Lambda env + IAM read on the WhatsApp secret, CloudFront TLS 1.2 minimum). Cost: ~0.
+ c) OK to deploy the new React UI to Amplify (python scripts/deploy_web.py)?
+ d) Meta developer account for the free WhatsApp test number: who creates it? (docs/WHATSAPP_SETUP.md, ~20 min)
+
+DONE:
+ - Real WhatsApp bot (Meta Cloud API, free test number): one number for all businesses, phones linked with
+   "LINK 123456", staff entries + parchi photos -> drafts, owner gets Approve/Reject buttons on WhatsApp,
+   owner questions + "report"/"pending"/"reminders" commands, signed webhook, retries de-duplicated.
+   Customer reminders go where the owner chooses (in-app default / own phone as test / customer).
+ - App sign-in (Amazon Cognito): sign up with email, confirm code, forgot password, create a business or join
+   with an invite code; roles owner/staff; platform admin group. Access keys and the demo button still work.
+ - New UI (React): sign-in, Aaj ka khata home, WhatsApp inbox + phone simulator, Migrate + X-ray, Ask, Leakage &
+   credit, Udhaar recovery + Subah ki report, ERPs connect, Team & numbers, Settings, Audit + guardrails, Admin.
+ - Bug fix: "Rashid ko 10 Dalda ... 2000 cash mila" no longer becomes rate 2000.
+ - Tests: 86 pass (11 new for sign-in and WhatsApp). Terraform validated; plan reviewed.
+
+TRY IT LOCALLY: .venv/Scripts/python scripts/dev_server.py -> http://localhost:8787
+ (sign in with any email; or open http://localhost:8787/#key=dev for the demo business)
 
 ######################################################################################
 #  1. WAITING FOR YASEEN

@@ -17,3 +17,7 @@ output "demo_key" {
 }
 output "amplify_app_id" { value = module.web_amplify.app_id }
 output "amplify_url" { value = module.web_amplify.url }
+
+output "cognito_user_pool_id" { value = module.auth.user_pool_id }
+output "cognito_client_id" { value = module.auth.client_id }
+output "whatsapp_webhook_url" { value = "${module.api.api_endpoint}/api/whatsapp/webhook" } # API Gateway directly: Meta signs the raw body

@@ -13,6 +13,9 @@ os.environ.setdefault("ZARIYA_LOCAL_STORE", str(ROOT / ".local-store"))
 os.environ.setdefault("ZARIYA_LOCAL_KEYS", "dev=demo-karachi-traders")
 os.environ.setdefault("ZARIYA_LLM_CACHE_DIR", str(ROOT / ".llm-cache"))
 os.environ.setdefault("ZARIYA_OWN_BUSINESS", "Al-Noor Traders")
+os.environ.setdefault("ZARIYA_DEV_AUTH", "1")            # local stand-in for Cognito sign-in (never in AWS)
+os.environ.setdefault("ZARIYA_DEV_ADMINS", "admin@zariya.dev")
+WEB = ROOT / "frontend" / "dist" if (ROOT / "frontend" / "dist" / "index.html").exists() else ROOT / "web"
 os.environ.setdefault("ZARIYA_MODELS_STRONG", "us.anthropic.claude-opus-4-6-v1,us.anthropic.claude-opus-4-5-20251101-v1:0,us.amazon.nova-pro-v1:0")
 os.environ.setdefault("ZARIYA_MODELS_FAST", "us.amazon.nova-2-lite-v1:0,us.amazon.nova-pro-v1:0")
 from zariya.service.api import handler  # noqa: E402
@@ -20,11 +23,14 @@ from zariya.service.api import handler  # noqa: E402
 
 class H(SimpleHTTPRequestHandler):
     def __init__(self, *a, **kw):
-        super().__init__(*a, directory=str(ROOT / "web"), **kw)
+        super().__init__(*a, directory=str(WEB), **kw)
 
     def _api(self, method):
         n = int(self.headers.get("content-length") or 0)
-        ev = {"requestContext": {"http": {"method": method}}, "rawPath": self.path.split("?")[0], "headers": dict(self.headers),
+        from urllib.parse import parse_qsl, urlsplit
+        u = urlsplit(self.path)
+        ev = {"requestContext": {"http": {"method": method, "sourceIp": self.client_address[0]}}, "rawPath": u.path,
+              "queryStringParameters": dict(parse_qsl(u.query)) or None, "headers": dict(self.headers),
               "body": self.rfile.read(n).decode() if n else ""}
         out = handler(ev)
         self.send_response(out["statusCode"])
@@ -40,10 +46,16 @@ class H(SimpleHTTPRequestHandler):
             body = b'window.ZARIYA_CONFIG={"api":"","stage":"local"};'
             self.send_response(200); self.send_header("content-type", "text/javascript"); self.end_headers(); self.wfile.write(body)
             return
+        path = self.path.split("?")[0]
+        if WEB.name == "dist" and not (WEB / path.lstrip("/")).is_file():
+            self.path = "/index.html"  # single-page app: every route is index.html
         return super().do_GET()
 
     def do_POST(self):
         return self._api("POST")
+
+    def do_DELETE(self):
+        return self._api("DELETE")
 
     def do_PUT(self):  # local stand-in for the S3 presigned PUT
         n = int(self.headers.get("content-length") or 0)
@@ -55,5 +67,5 @@ class H(SimpleHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    print("Zariya AI dev server on http://localhost:8787  (key: dev)")
+    print(f"Zariya AI dev server on http://localhost:8787  (key: dev; serving {WEB.relative_to(ROOT)})")
     ThreadingHTTPServer(("127.0.0.1", 8787), H).serve_forever()

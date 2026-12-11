@@ -1,0 +1,99 @@
+@import "tailwindcss";
+
+/* Zariya tokens. Brand from the logo (navy ink + green). Khata red is reserved for the ledger margin and money at risk. */
+@theme {
+  --color-ink: #131929;
+  --color-ink-2: #2a3245;
+  --color-muted: #5b6472;
+  --color-faint: #8a929e;
+  --color-paper: #f3f5f4;
+  --color-surface: #ffffff;
+  --color-line: #dde2e0;
+  --color-line-2: #eaeeec;
+  --color-green: #0f9e6e;      /* text, links, series */
+  --color-green-fill: #14b981; /* brand fill */
+  --color-green-wash: #e6f6ef;
+  --color-khata: #c8372d;
+  --color-khata-wash: #fbecea;
+  --color-amber: #b7791f;
+  --color-amber-wash: #fbf3e4;
+
+  --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-urdu: "Noto Nastaliq Urdu", serif;
+
+  --radius-slip: 3px;
+}
+
+@layer base {
+  html { background: var(--color-paper); color: var(--color-ink); }
+  body { font-family: var(--font-sans); font-size: 15px; line-height: 1.55; -webkit-font-smoothing: antialiased; }
+  h1, h2, h3 { font-family: var(--font-display); letter-spacing: -0.01em; line-height: 1.15; }
+  h1 { font-size: 1.9rem; font-weight: 700; }
+  h2 { font-size: 1.25rem; font-weight: 700; }
+  h3 { font-size: 1.02rem; font-weight: 700; }
+  :focus-visible { outline: 2px solid var(--color-green); outline-offset: 2px; border-radius: 4px; }
+  ::selection { background: var(--color-green-wash); }
+  a { color: var(--color-green); }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+}
+
+@layer components {
+  .num { font-variant-numeric: tabular-nums; font-feature-settings: "tnum"; }
+  .panel { background: var(--color-surface); border: 1px solid var(--color-line); border-radius: 10px; }
+
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: .4rem; border-radius: 8px; padding: .5rem .95rem;
+         font-weight: 600; font-size: .92rem; border: 1px solid transparent; cursor: pointer; transition: background .15s, border-color .15s; white-space: nowrap; }
+  .btn:disabled { opacity: .55; cursor: not-allowed; }
+  .btn-primary { background: var(--color-ink); color: #fff; }
+  .btn-primary:hover:not(:disabled) { background: var(--color-ink-2); }
+  .btn-go { background: var(--color-green); color: #fff; }
+  .btn-go:hover:not(:disabled) { background: #0c8a60; }
+  .btn-quiet { background: transparent; color: var(--color-ink); border-color: var(--color-line); }
+  .btn-quiet:hover:not(:disabled) { background: var(--color-line-2); }
+  .btn-danger { background: transparent; color: var(--color-khata); border-color: #efc9c5; }
+  .btn-danger:hover:not(:disabled) { background: var(--color-khata-wash); }
+  .btn-sm { padding: .3rem .65rem; font-size: .84rem; border-radius: 7px; }
+
+  .field { width: 100%; border: 1px solid var(--color-line); background: #fff; border-radius: 8px; padding: .55rem .75rem; font-size: .95rem; }
+  .field:focus { outline: 2px solid var(--color-green); outline-offset: 0; border-color: transparent; }
+  .label { display: block; font-size: .84rem; font-weight: 600; color: var(--color-ink-2); margin-bottom: .3rem; }
+
+  .tag { display: inline-flex; align-items: center; gap: .3rem; font-size: .76rem; font-weight: 600; padding: .1rem .5rem; border-radius: 999px;
+         background: var(--color-line-2); color: var(--color-ink-2); white-space: nowrap; }
+  .tag-good { background: var(--color-green-wash); color: #0b7653; }
+  .tag-warn { background: var(--color-amber-wash); color: #8a5a12; }
+  .tag-bad { background: var(--color-khata-wash); color: #9e2a22; }
+
+  /* Ledger: ruled rows with a khata-red margin line, label left, amount right. */
+  .ledger { position: relative; background: #fff; border: 1px solid var(--color-line); border-radius: 10px; overflow: hidden; }
+  .ledger::before { content: ""; position: absolute; top: 0; bottom: 0; left: 44px; width: 2px; background: var(--color-khata); opacity: .55; }
+  .ledger-row { display: grid; grid-template-columns: 44px 1fr auto; align-items: baseline; gap: 0 1rem; padding: .8rem 1.2rem .8rem 0;
+                border-bottom: 1px solid #e4ecf3; }
+  .ledger-row:last-child { border-bottom: 0; }
+  .ledger-row > .mark { text-align: center; color: var(--color-faint); font-size: .8rem; }
+
+  /* Parchi slip: the one signature element. Perforated top edge, khata margin, amount set large. */
+  .parchi { position: relative; background: #fffdf8; border: 1px solid #e7e2d6; border-radius: var(--radius-slip); padding: 1.1rem 1.1rem 1rem 1.6rem;
+            box-shadow: 0 1px 0 #e7e2d6, 0 6px 14px -10px rgba(19, 25, 41, .35); }
+  .parchi::before { content: ""; position: absolute; left: 0; right: 0; top: -6px; height: 12px;
+                    background: radial-gradient(circle at 6px 6px, var(--color-paper) 4.2px, transparent 4.6px) 0 0 / 14px 12px repeat-x; }
+  .parchi::after { content: ""; position: absolute; top: 10px; bottom: 10px; left: .8rem; width: 1.5px; background: var(--color-khata); opacity: .5; }
+  .parchi-amt { font-family: var(--font-display); font-weight: 700; font-size: 1.55rem; letter-spacing: -0.01em; }
+  .parchi.done { opacity: .62; }
+
+  .bubble { max-width: 82%; padding: .5rem .75rem; border-radius: 12px; font-size: .93rem; white-space: pre-wrap; line-height: 1.45; }
+  .bubble-me { margin-left: auto; background: #d9fdd3; border-top-right-radius: 3px; }
+  .bubble-them { background: #fff; border-top-left-radius: 3px; box-shadow: 0 1px 0 rgba(0,0,0,.06); }
+
+  .tbl { width: 100%; border-collapse: collapse; font-size: .9rem; }
+  .tbl th { text-align: left; font-weight: 600; color: var(--color-muted); font-size: .8rem; padding: .5rem .6rem; border-bottom: 1px solid var(--color-line); }
+  .tbl td { padding: .55rem .6rem; border-bottom: 1px solid var(--color-line-2); vertical-align: top; }
+  .tbl tr:last-child td { border-bottom: 0; }
+
+  .spin { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--color-line); border-top-color: var(--color-green); animation: spin .8s linear infinite; display: inline-block; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .chart-mark { fill: var(--color-green); }
+  .chart-row:hover .chart-mark { fill: #0b7653; }
+}

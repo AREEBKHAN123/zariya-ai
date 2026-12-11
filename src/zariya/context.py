@@ -14,6 +14,7 @@ from . import config
 _tenant: contextvars.ContextVar[str] = contextvars.ContextVar("zariya_tenant", default="")
 _role: contextvars.ContextVar[str] = contextvars.ContextVar("zariya_role", default="")
 _profile: contextvars.ContextVar[dict | None] = contextvars.ContextVar("zariya_profile", default=None)
+_claims: contextvars.ContextVar[dict | None] = contextvars.ContextVar("zariya_claims", default=None)
 _usage_lock = threading.Lock()
 _usage: dict[str, dict[str, float]] = {}
 
@@ -27,6 +28,16 @@ def bind(tenant: str, role: str = "owner", profile: dict | None = None) -> None:
 def reset() -> None:
     """End of a request: the next request in this container starts with no business bound."""
     bind("", "", None)
+    _claims.set(None)
+
+
+def set_claims(claims: dict | None) -> None:
+    """The verified sign-in token of this request (None for key/session callers)."""
+    _claims.set(claims)
+
+
+def claims() -> dict | None:
+    return _claims.get()
 
 
 def tenant() -> str:

@@ -27,4 +27,7 @@ git diff --cached | grep -nE "AKIA[0-9A-Z]{16}|aws_secret_access_key|BEGIN (RSA|
 ## Naming
 The product is **Zariya AI**. AWS resources keep the `unseen` prefix (already provisioned); see `docs/CONTEXT.md`.
 
+UI: `frontend/` (React + Vite + TS + Tailwind; `npm run build`, served by `scripts/dev_server.py` from `frontend/dist`). WhatsApp: `src/zariya/whatsapp.py` (Meta client + webhook) and `wa_bot.py` (bot); setup `docs/WHATSAPP_SETUP.md`. Sign-in: `src/zariya/auth.py` (Cognito + memberships).
+**Before any deploy:** check that the live Lambda code is in git (`aws lambda get-function` date vs last commit). On 2026-12-11 it was not.
+
 Scope v3 (multi-business platform, Zariya Agent, guardrails, admin API): `docs/PLAN_V3.md` (build status at the end). API for the UI: `docs/openapi.json` (roles per route).

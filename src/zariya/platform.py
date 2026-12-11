@@ -37,7 +37,12 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "agent_max_steps": 6,
     "blocked_tools": [],             # owner can switch off agent tools (e.g. propose_payment)
     "network_sharing": True,         # allow Zariya Network links (each link still needs both owners' consent)
+    # where approved customer messages (udhaar reminders) go: "simulated" = in-app outbox only; "owner_test" = to the
+    # owner's own WhatsApp, labelled with the real recipient (safe demo); "live" = to the customer's WhatsApp
+    "customer_delivery": "simulated",
+    "whatsapp_notify_owner": True,   # send new staff entries to the owner's WhatsApp with Approve / Reject buttons
 }
+SETTING_CHOICES = {"customer_delivery": ("simulated", "owner_test", "live")}
 
 # Fictional demo businesses (SAMPLE DATA). The distributor exists since Phase 1; the retailer is its customer.
 DEMO_PROFILES: dict[str, dict] = {
@@ -94,8 +99,10 @@ def ensure_profile(st: Store, tenant: str, actor: str = "system") -> dict:
 
 
 def create_tenant(st: Store, name: str, actor: str, *, city: str = "", kind: str = "distributor",
-                  erps: list[str] | None = None, own_business: list[str] | None = None) -> tuple[dict, str]:
-    """New business + its first owner key (returned once, stored hashed)."""
+                  erps: list[str] | None = None, own_business: list[str] | None = None,
+                  with_key: bool = True) -> tuple[dict, str]:
+    """New business + its first owner key (returned once, stored hashed). Self-service sign-up passes
+    with_key=False: the signed-in owner needs no key."""
     from .adapters import registry
     name = (name or "").strip()[:80]
     if len(name) < 3:
@@ -113,7 +120,7 @@ def create_tenant(st: Store, name: str, actor: str, *, city: str = "", kind: str
     if not st.put_new(PLATFORM, f"TENANT#{tenant}", p):
         raise ValueError("business id already taken, try again")
     st.put(PLATFORM, f"NETCODE#{p['network_code']}", {"tenant": tenant})
-    key = issue_key(st, tenant, "owner", f"first owner key ({actor})", actor)
+    key = issue_key(st, tenant, "owner", f"first owner key ({actor})", actor) if with_key else ""
     st.audit(PLATFORM, actor, "tenant.created", {"tenant": tenant, "name": name, "erps": erps})
     st.audit(tenant, actor, "tenant.created", {"name": name})
     return p, key
@@ -154,6 +161,8 @@ def update_profile(st: Store, tenant: str, patch: dict, actor: str) -> dict:
             v = max(1, min(10, v))
         if k == "approval_threshold":
             v = max(0, v)
+        if k in SETTING_CHOICES and v not in SETTING_CHOICES[k]:
+            raise ValueError(f"setting {k} must be one of {', '.join(SETTING_CHOICES[k])}")
         p["settings"][k] = v
     st.put(PLATFORM, f"TENANT#{tenant}", p)
     st.audit(tenant, actor, "settings.update", {"before": _diffable(before), "after": _diffable(p)})

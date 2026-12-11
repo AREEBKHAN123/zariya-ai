@@ -46,3 +46,13 @@ Mini-review against the six pillars (the full aws-well-architected-review skill 
 | Performance efficiency | No change | — | — |
 | Cost optimization | Snapshots ~$1-2/month; no new always-on resources | EC2 ~ $4/day while running | Stop the host after the hackathon |
 | Sustainability | Incremental snapshots, 7-day retention | — | — |
+
+## Review - 2026-12-11 late (WhatsApp Cloud API, Cognito sign-in, React UI; local only)
+| Pillar | Status | Risk | Fix / accepted |
+|---|---|---|---|
+| Security | Cognito SRP, public client without secret, token revocation, 1 h tokens; ID token verified (sig, iss, aud, token_use) per request; roles in DynamoDB; invites hashed + single-use; webhook HMAC-SHA256 with constant-time compare; owner-only approval buttons; customer sends opt-in; phones masked for staff | Tokens in sessionStorage are readable by XSS; Cognito email sender | Short token life + revocation; add CSP headers on Amplify; SES before launch |
+| Reliability | Webhook acks fast, worker processes; dedupe by message id; optimistic concurrency shared with web approvals; Graph API retries with backoff on 429/5xx | Live AWS is ahead of git (Switch/bridges) | Merge before any deploy; check added to AGENTS.md |
+| Operational excellence | Setup guide, Terraform for every new resource, OpenAPI regenerated (74 paths), 11 new tests | Terraform not installed on this PC | Portable binary used for plan; install for apply |
+| Performance efficiency | SPA code-split per page (largest page 15 kB, main 368 kB / 115 kB gzip) | `/api/erps` takes ~10 s (health-checks every ERP) | Cache health per warm Lambda or check lazily |
+| Cost optimization | Cognito free tier (10k MAU lite), Meta test number free, no new always-on resources | Per-conversation WhatsApp pricing later | Templates only for reminders; service replies free in window |
+| Sustainability | No new compute | - | - |

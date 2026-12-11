@@ -69,4 +69,9 @@ def send(store: Store, tenant: str, report: dict, actor: str = "scheduler") -> d
     store.put(tenant, f"OUTBOX#{mid}", msg)
     store.put(tenant, "REPORT#latest", report | {"message_id": mid})
     store.audit(tenant, actor, "report.morning_sent", {"date": report["date"], "message": mid})
+    from .whatsapp import configured, sender
+    if configured():  # also to every linked owner number (owner-only content, no customer is messaged)
+        from .wa_bot import notify_owners
+        sent = notify_owners(store, tenant, report["text"], sender(), kind="morning_report")
+        msg["whatsapp"] = [{"to": x["to"]["phone"], "status": x["status"]} for x in sent]
     return msg
