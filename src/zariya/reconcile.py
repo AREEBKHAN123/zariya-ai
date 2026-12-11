@@ -41,11 +41,81 @@ def _source_name(doc) -> str:
     return {"whatsapp": "WhatsApp", "photo": "parchi photo", "message": "message"}.get(doc.provenance[0].source, doc.provenance[0].source)
 
 
+def _best_match(doc, by_party: dict, used: set, src_file: str):
+    """The book record this chat/parchi document most likely is: same party, within the date window, sharing
+    items or the same amount. Each source file can confirm a book record only once."""
+    best, best_key = None, None
+    items = {l.item_id for l in doc.lines}
+    for b in by_party.get(doc.party_id, []):
+        if (b.id, src_file) in used or _days(b.date, doc.date) > DATE_WINDOW_DAYS:
+            continue
+        overlap = len(items & {l.item_id for l in b.lines}) / max(1, len(items | {l.item_id for l in b.lines}))
+        amount_ok = b.total and abs(b.total - doc.total) <= AMOUNT_TOLERANCE * b.total
+        if overlap == 0 and not amount_ok:
+            continue
+        key = (overlap, amount_ok, -_days(b.date, doc.date))
+        if best_key is None or key > best_key:
+            best, best_key = b, key
+    return best
+
+
+def _reconcile_purchases(ds: Dataset) -> tuple[list[dict], int]:
+    """The same purchase in the Excel AND in a supplier's WhatsApp message is ONE bill (it was being written twice).
+    Different numbers -> Galti (owner decides); a delivery only in the chat -> purchase_not_in_books."""
+    book = [p for p in ds.purchases if _is_book(p)]
+    if not book:
+        return [], 0
+    lo, hi = min(p.date for p in book), max(p.date for p in book)
+    by_party: dict[str, list] = defaultdict(list)
+    for b in book:
+        by_party[b.party_id].append(b)
+    used: set[tuple[str, str]] = set()
+    keep, findings, matched = [], [], 0
+    for doc in ds.purchases:
+        if _is_book(doc):
+            keep.append(doc)
+            continue
+        src_file = doc.provenance[0].file if doc.provenance else ""
+        best = _best_match(doc, by_party, used, src_file)
+        party = ds.parties[doc.party_id].name
+        if best is None:
+            if lo <= doc.date <= hi:
+                doc.flags.append("only_in_" + doc.provenance[0].source)
+                findings.append({"id": _fid("pnb", doc.id), "kind": "purchase_not_in_books", "party_id": doc.party_id, "party": party,
+                                 "date": doc.date, "amount": doc.total, "doc_id": doc.id,
+                                 "summary": f"{party} se {doc.date} ko Rs {doc.total:,.0f} ka maal aaya ({_source_name(doc)} mein), "
+                                            f"lekin books mein iska bill nahi hai.",
+                                 "proofs": _proofs(doc.provenance)})
+            keep.append(doc)
+            continue
+        used.add((best.id, src_file))
+        matched += 1
+        diffs = _line_diffs(ds, best, doc)
+        best.provenance.extend(doc.provenance[:3])
+        if diffs:
+            best.flags.append("mismatch")
+            findings.append({"id": _fid("pmis", best.id, doc.id), "kind": "mismatch", "purchase": True, "party_id": best.party_id,
+                             "party": party, "date": best.date, "amount": round(doc.total - best.total, 2), "doc_id": best.id,
+                             "book_total": best.total, "other_total": doc.total, "other_source": _source_name(doc), "diffs": diffs,
+                             "summary": f"{party} (khareed), {best.date}: books mein Rs {best.total:,.0f}, {_source_name(doc)} mein "
+                                        f"Rs {doc.total:,.0f}. " + "; ".join(d["text"] for d in diffs),
+                             "decision": "books value kept until the owner decides",
+                             "proofs": _proofs(best.provenance[:1]) + _proofs(doc.provenance)})
+    ds.purchases = keep
+    return findings, matched
+
+
 def reconcile(ds: Dataset) -> dict:
     """Mutates ds: merges duplicates into the book record, flags the rest, fills ds.findings."""
+    pur_findings, pur_matched = _reconcile_purchases(ds)
     book_sales = [s for s in ds.sales if _is_book(s)]
     if not book_sales:
-        return {"matched": 0, "leakage": 0, "mismatch": 0, "payment_not_in_books": 0, "skipped": "no books to compare with"}
+        ds.findings = pur_findings
+        out = {"matched": pur_matched, "leakage": 0, "mismatch": sum(1 for f in pur_findings if f["kind"] == "mismatch"),
+               "payment_not_in_books": 0, "purchase_not_in_books": sum(1 for f in pur_findings if f["kind"] == "purchase_not_in_books"),
+               "skipped": "no sales books to compare with"}
+        ds.stats["reconcile"] = out
+        return out
     lo, hi = min(s.date for s in book_sales), max(s.date for s in book_sales)
     by_party: dict[str, list[SalesDoc]] = defaultdict(list)
     for s in book_sales:
@@ -60,19 +130,8 @@ def reconcile(ds: Dataset) -> dict:
         if _is_book(doc):
             keep.append(doc)
             continue
-        best, best_key = None, None
-        items = {l.item_id for l in doc.lines}
         src_file = doc.provenance[0].file if doc.provenance else ""
-        for b in by_party.get(doc.party_id, []):
-            if (b.id, src_file) in used or _days(b.date, doc.date) > DATE_WINDOW_DAYS:
-                continue
-            overlap = len(items & {l.item_id for l in b.lines}) / max(1, len(items | {l.item_id for l in b.lines}))
-            amount_ok = b.total and abs(b.total - doc.total) <= AMOUNT_TOLERANCE * b.total
-            if overlap == 0 and not amount_ok:
-                continue
-            key = (overlap, amount_ok, -_days(b.date, doc.date))
-            if best_key is None or key > best_key:
-                best, best_key = b, key
+        best = _best_match(doc, by_party, used, src_file)
         party = ds.parties[doc.party_id].name
         if best is None:
             same = next((f for d, f in leaks if d.party_id == doc.party_id and _days(d.date, doc.date) <= DATE_WINDOW_DAYS
@@ -114,12 +173,15 @@ def reconcile(ds: Dataset) -> dict:
 
     pay_findings, pay_matched = _reconcile_payments(ds, lo, hi)
     findings.extend(pay_findings)
+    findings.extend(pur_findings)
+    matched += pur_matched
     ds.findings = findings
     out = {"matched": matched + pay_matched, "leakage": sum(1 for f in findings if f["kind"] == "leakage"),
            "leakage_amount": round(sum(f["amount"] for f in findings if f["kind"] == "leakage"), 2),
            "mismatch": sum(1 for f in findings if f["kind"] == "mismatch"),
            "payment_not_in_books": sum(1 for f in findings if f["kind"] == "payment_not_in_books"),
-           "payment_not_in_books_amount": round(sum(f["amount"] for f in findings if f["kind"] == "payment_not_in_books"), 2)}
+           "payment_not_in_books_amount": round(sum(f["amount"] for f in findings if f["kind"] == "payment_not_in_books"), 2),
+           "purchase_not_in_books": sum(1 for f in findings if f["kind"] == "purchase_not_in_books")}
     ds.stats["reconcile"] = out
     return out
 

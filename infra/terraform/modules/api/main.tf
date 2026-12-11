@@ -384,6 +384,7 @@ locals {
   schedules = {
     "morning-report" = { cron = "cron(0 8 * * ? *)", action = "morning_report_all" } # every active business
     "demo-reset"     = { cron = "cron(0 4 * * ? *)", action = "demo_reset" }
+    "bridges"        = { cron = "rate(15 minutes)", action = "bridge_all" } # Zariya Switch: keep each live bridge in step
   }
 }
 resource "aws_scheduler_schedule" "daily" {

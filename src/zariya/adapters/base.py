@@ -96,6 +96,16 @@ class ERPAdapter(ABC):
         """[{name, uom, sale_price, cost_price, ref}] products (ERP switch export)."""
         raise NotImplementedError
 
+    def payables(self) -> list[dict]:
+        """[{party, amount}] still owed to each supplier (Zariya Switch proof)."""
+        raise NotImplementedError
+
+    def documents(self, open_only: bool = True, modified_since: str | None = None) -> list[dict]:
+        """Zariya Switch reader + dual-run change feed. Posted invoices/bills:
+        [{kind: sale|purchase, number, ref, party, party_ref, date, total, residual, modified, ref_url,
+          lines: [{item, item_ref, qty, uom, amount (net), is_product}]}]"""
+        raise NotImplementedError
+
     def export_dataset(self, as_of: str) -> "Dataset":
         """ERP badlo: read master data + opening udhaar + stock from THIS ERP into the canonical model, so it can
         be planned, approved and written to another ERP (standard cut-over: master + balances + stock).

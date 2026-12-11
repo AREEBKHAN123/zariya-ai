@@ -53,12 +53,14 @@ def secret_id(prefix: str, tenant: str, erp: str) -> str:
 def capabilities() -> list[dict]:
     """Honest capability matrix: which canonical operations each adapter really implements, and its tier."""
     ops = ["upsert_party", "upsert_item", "create_sale", "create_purchase", "record_payment", "set_stock", "set_opening",
-           "receivables", "sales_lines", "stock_levels", "parties", "items"]
+           "receivables", "sales_lines", "stock_levels", "parties", "items", "payables", "documents"]
     out = []
     for k, cls in ADAPTERS.items():
         caps = {op: (getattr(cls, op, None) is not None and getattr(cls, op) is not getattr(ERPAdapter, op, None)) for op in ops}
         out.append({"erp": k, "name": cls.skill.display_name, "tier": cls.skill.tier, "live_tested": cls.skill.tier == "deep",
                     "self_hosted": k in SELF_HOSTED, "ops": caps, "erp_switch_source": caps["parties"] and caps["items"],
+                    "switch_full": caps["parties"] and caps["items"] and caps["documents"] and caps["receivables"],
+                    "bridge_source": caps["documents"],
                     "agent_tools": [op for op in ("receivables", "sales_lines", "stock_levels") if caps[op]],
                     "status_note": cls.skill.status_note})
     return out
