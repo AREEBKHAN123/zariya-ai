@@ -1,5 +1,5 @@
 ZARIYA AI - PROGRESS + TEST GUIDE
-Last update: 2026-12-11 23:45 PKT (Areeb's session: WhatsApp, sign-in, new UI)
+Last update: 2026-12-12 04:10 PKT (Areeb's session: WhatsApp, sign-in, new UI, live code merged)
 Submission deadline: Sat 12 Dec, 09:00 PKT (slides, video and submission deferred by Yaseen for now)
 PRIVATE FILE: it holds access keys and ERP passwords. Do not share it or put it in GitHub.
 (The repo copy docs/PROGRESS.md has the keys removed.)
@@ -8,11 +8,12 @@ PRIVATE FILE: it holds access keys and ERP passwords. Do not share it or put it 
 #  0. NEW TONIGHT (Areeb) - BUILT AND TESTED LOCALLY, NOT DEPLOYED, NOT PUSHED
 ######################################################################################
 DECISIONS WAITING:
- a) BLOCKER: live AWS runs code that is NOT in GitHub (Zariya Switch + bridges, deployed 21:22 PKT).
-    Yaseen: push that work. Until it is merged, nobody deploys or runs terraform apply from Areeb's checkout,
-    or the Switch/bridges go away. (Copy of the live code: build/live-snapshot-2026-12-11/, gitignored.)
- b) After the merge: OK to terraform apply? Plan = 6 add (Cognito pool + client + admin group, WhatsApp secret),
-    6 change (Lambda env + IAM read on the WhatsApp secret, CloudFront TLS 1.2 minimum). Cost: ~0.
+ a) BLOCKER SOLVED 04:00 PKT: the live Switch + bridges code was copied out of the unseen-worker Lambda into git
+    (commit 6e5831d) and merged with Areeb's work (83eb700). 86 tests pass. The unseen-bridges schedule
+    (every 15 min) is now in Terraform, so an apply no longer deletes it. Yaseen: if you have Switch work that
+    was NOT deployed yet, push it; otherwise nothing is lost. Local only: not pushed, not deployed.
+ b) OK to terraform apply? Plan = 6 add (Cognito pool + client + admin group, WhatsApp secret),
+    6 change (Lambda code + env, IAM read on the WhatsApp secret, CloudFront TLS 1.2 minimum), 0 destroy. Cost: ~0.
  c) OK to deploy the new React UI to Amplify (python scripts/deploy_web.py)?
  d) Meta developer account for the free WhatsApp test number: who creates it? (docs/WHATSAPP_SETUP.md, ~20 min)
 
