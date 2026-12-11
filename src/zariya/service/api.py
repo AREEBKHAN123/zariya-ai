@@ -150,7 +150,13 @@ ROUTES: list[tuple[str, str, tuple, str, str]] = [
     ("GET", "/api/jobs/{id}", BIZ_READ, "Job status, plan preview, X-ray, ERP results", "migrate"),
     ("POST", "/api/jobs/{id}/approve", BIZ_ACT, "Approve the exact plan (plan_hash) -> ERP writes", "migrate"),
     ("POST", "/api/jobs/{id}/reject", BIZ_ACT, "Reject the plan", "migrate"),
-    ("POST", "/api/erp-switch", BIZ_ACT, "ERP badlo: export from one ERP, plan, approve, write to another", "migrate"),
+    ("POST", "/api/erp-switch", BIZ_ACT, "Zariya Switch: read one ERP (open documents or balances), map, plan; owner approves; write to another", "switch"),
+    ("GET", "/api/switch/{job}", BIZ_READ, "Switch report: unit/entity mapping, adjustments, gaps, source snapshot, books-match proof", "switch"),
+    ("POST", "/api/switch/{job}/proof", BIZ_ACT, "Re-check that the target's books match the source (udhaar, payables, stock)", "switch"),
+    ("GET", "/api/bridges", BIZ_READ, "Dual-run bridges (source ERP -> target ERP) with last run and conflicts", "switch"),
+    ("POST", "/api/bridges", (O, A), "Start a dual-run bridge: new activity in the source becomes proposals for the target", "switch"),
+    ("POST", "/api/bridges/{id}/run", BIZ_ACT, "Run a bridge now (it also runs every 15 minutes); resync_stock=true proposes the source's stock for every differing item", "switch"),
+    ("POST", "/api/bridges/{id}/pause", (O, A), "Pause / resume / stop a bridge (body: action)", "switch"),
     ("POST", "/api/sync/messages", (O, J, S, A), "Daily sync: a message or photo becomes pending proposals", "sync"),
     ("GET", "/api/sync/proposals", (O, J, S, A, V), "Approval queue", "sync"),
     ("POST", "/api/sync/proposals/{id}/decide", BIZ_ACT, "Approve (writes to ERP) or reject one proposal; conflict-safe", "sync"),
@@ -274,6 +280,8 @@ def handler(event, context_=None):
         return out
     except (ValueError, KeyError) as e:
         return resp(400, {"error": str(e)[:300]})
+    except LookupError as e:
+        return resp(404, {"error": str(e)[:300]})
     except PermissionError as e:
         status = 409 if str(e).startswith("conflict") else 403
         return resp(status, {"error": str(e)[:400]})
@@ -401,14 +409,82 @@ def route(method: str, path: str, body: dict, tenant: str, actor: str, role: str
         return _start_job(st, tenant, {"files": files, "erps": erps, "use_llm": body.get("use_llm", True)})
 
     if method == "POST" and path == "/api/erp-switch":
+        from .. import switch as sw
         src, dst = body.get("from"), body.get("to")
         dst = [dst] if isinstance(dst, str) else (dst or [])
         if src not in registry.ADAPTERS or not dst or any(d not in registry.ADAPTERS for d in dst) or src in dst:
             raise ValueError("from and to must be two different known ERPs")
         if not next(c for c in registry.capabilities() if c["erp"] == src)["erp_switch_source"]:
             raise ValueError(f"{src} cannot be exported yet (needs parties + items reads)")
-        st.audit(tenant, actor, "erp_switch.requested", {"from": src, "to": dst})
-        return _start_job(st, tenant, {"files": [], "erps": dst, "use_llm": False, "source": f"erp:{src}"})
+        strategy = str(body.get("strategy") or "open_documents")
+        if strategy not in sw.STRATEGIES:
+            raise ValueError(f"strategy must be one of {list(sw.STRATEGIES)}")
+        uom_map = body.get("uom_map") or {}
+        if not isinstance(uom_map, dict) or any(v not in sw.CANON_UOMS for v in uom_map.values()) or len(uom_map) > 200:
+            raise ValueError(f"uom_map values must be one of {sw.CANON_UOMS}")
+        _require_connected(st, tenant, [src] + dst)
+        st.audit(tenant, actor, "erp_switch.requested", {"from": src, "to": dst, "strategy": strategy, "uom_map": uom_map})
+        return _start_job(st, tenant, {"files": [], "erps": dst, "use_llm": False, "source": f"erp:{src}", "strategy": strategy,
+                                       "uom_map": {str(k)[:60]: v for k, v in uom_map.items()}, "ai_units": body.get("ai_units", True) is not False})
+
+    if (g := m(r"^/api/switch/(J[0-9]{14}-[0-9a-f]{8})$", path)) and method == "GET":
+        job = st.get(tenant, f"JOB#{g[1]}")
+        if not job or not str(job.get("source", "")).startswith("erp:"):
+            raise LookupError("switch job not found")
+        out = {"job": _public(job), "mapping": st.get_blob(tenant, f"jobs/{g[1]}/switch.json"),
+               "snapshot": st.get_blob(tenant, f"jobs/{g[1]}/snapshot.json"),
+               "proof": {e: st.get_blob(tenant, f"jobs/{g[1]}/proof_{e}.json") for e in job.get("erps", [])}}
+        return resp(200, out)
+
+    if (g := m(r"^/api/switch/(J[0-9]{14}-[0-9a-f]{8})/proof$", path)) and method == "POST":
+        job = st.get(tenant, f"JOB#{g[1]}")
+        if not job or job.get("status") != "done" or not str(job.get("source", "")).startswith("erp:"):
+            raise PermissionError("conflict: the switch must be finished (status done) before its books can be checked")
+        return resp(202, _worker_async({"action": "switch_proof", "tenant": tenant, "job_id": g[1]}))
+
+    if method == "GET" and path == "/api/bridges":
+        return resp(200, {"bridges": st.query(tenant, "BRIDGE#", limit=50)})
+
+    if method == "POST" and path == "/api/bridges":
+        src, dst = body.get("source"), body.get("target")
+        if src not in registry.ADAPTERS or dst not in registry.ADAPTERS or src == dst:
+            raise ValueError("source and target must be two different known ERPs")
+        if not next(c for c in registry.capabilities() if c["erp"] == src)["bridge_source"]:
+            raise ValueError(f"{src} has no change feed yet (document reader): it cannot be a bridge source")
+        _require_connected(st, tenant, [src, dst])
+        bid = f"BR-{src}-{dst}"
+        rec = {"id": bid, "source": src, "target": dst, "status": "seeding", "created": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+               "created_by": actor, "watermark": "", "conflicts": [], "runs": 0,
+               "how": "new invoices/bills and payments in the source become PROPOSALS for the target; the owner approves each one"}
+        if not st.put_new(tenant, f"BRIDGE#{bid}", rec):
+            cur = st.get(tenant, f"BRIDGE#{bid}")
+            if cur and cur.get("status") != "stopped":
+                raise PermissionError(f"conflict: bridge {bid} already exists ({cur.get('status')})")
+            st.put(tenant, f"BRIDGE#{bid}", rec)
+        st.audit(tenant, actor, "bridge.create", {"bridge": bid})
+        _worker_async({"action": "bridge_seed", "tenant": tenant, "bridge_id": bid})
+        return resp(202, rec)
+
+    if (g := m(r"^/api/bridges/(BR-[a-z0-9_]+-[a-z0-9_]+)/run$", path)) and method == "POST":
+        if not st.get(tenant, f"BRIDGE#{g[1]}"):
+            raise LookupError("bridge not found")
+        return resp(202, _worker_async({"action": "bridge_run", "tenant": tenant, "bridge_id": g[1],
+                                        "resync_stock": body.get("resync_stock") is True}))
+
+    if (g := m(r"^/api/bridges/(BR-[a-z0-9_]+-[a-z0-9_]+)/pause$", path)) and method == "POST":
+        act = body.get("action", "pause")
+        new_status = {"pause": "paused", "resume": "active", "stop": "stopped"}.get(act)
+        if not new_status:
+            raise ValueError("action must be pause, resume or stop")
+        sk = f"BRIDGE#{g[1]}"
+        cur = st.get(tenant, sk)
+        if not cur:
+            raise LookupError("bridge not found")
+        allowed = {"paused": ("active", "running"), "active": ("paused",), "stopped": ("active", "running", "paused", "error")}[new_status]
+        if not st.transition(tenant, sk, allowed, dict(cur, status=new_status)):
+            raise PermissionError(f"conflict: bridge is {cur.get('status')}")
+        st.audit(tenant, actor, f"bridge.{act}", {"bridge": g[1]})
+        return resp(200, dict(cur, status=new_status))
 
     if method == "GET" and path == "/api/jobs":
         return resp(200, {"jobs": [_public(j) for j in st.query(tenant, "JOB#", limit=20)]})
@@ -463,7 +539,8 @@ def route(method: str, path: str, body: dict, tenant: str, actor: str, role: str
         decision = body.get("decision")
         if decision not in ("approve", "reject"):
             raise ValueError("decision must be approve or reject")
-        erp = body.get("erp") or context.erps()[0]
+        prop = st.get(tenant, f"PROPOSAL#{g[1]}") or {}
+        erp = body.get("erp") or prop.get("target_erp") or context.erps()[0]
         if erp not in registry.ADAPTERS:
             raise ValueError("unknown erp")
         if decision == "reject":
@@ -699,6 +776,23 @@ def _decide_finding(st, tenant: str, fid: str, body: dict, actor: str) -> dict:
         st.put(tenant, f"FINDING#{f['id']}", out)
     st.audit(tenant, actor, "finding.decide", out)
     return resp(200, out)
+
+
+def _worker_async(ev: dict) -> dict:
+    if config.WORKER_FUNCTION:
+        _lambda().invoke(FunctionName=config.WORKER_FUNCTION, InvocationType="Event", Payload=json.dumps(ev).encode())
+        return {"queued": True}
+    from .worker import handler as worker
+    return {"queued": False, "result": worker(ev)}
+
+
+def _require_connected(st, tenant: str, erps: list[str]) -> None:
+    if st.local:
+        return
+    status = registry.credential_status(sm(), config.SECRET_PREFIX, tenant, only=erps)
+    missing = [registry.ADAPTERS[e].skill.display_name for e in erps if status.get(e) != "connected"]
+    if missing:
+        raise ValueError(f"{', '.join(missing)}: account abhi connect nahi hua. ERPs tab mein credentials daal kar Connect karein.")
 
 
 def _retry_writes(st, tenant: str, erp: str) -> dict:

@@ -227,6 +227,12 @@ class OdooAdapter(ERPAdapter):
 
     def create_purchase(self, d: PurchaseDoc, party: ErpRef, items: dict[str, ErpRef]) -> ErpRef:
         mid = self._invoice("in_invoice", d.id, party, d.date, self._lines(d.lines, items), _note(d.provenance))
+        if d.paid:
+            mv = self.call("account.move", "read", [[mid]], {"fields": ["amount_residual", "amount_total", "name"]})[0]
+            memo_field = "memo" if "memo" in self.fields("account.payment") else "ref"
+            already = self.search_one("account.payment", [[memo_field, "=", mv["name"]], ["state", "not in", ["draft", "canceled", "cancel"]]])
+            if not already and mv["amount_residual"] > 0.01 and abs(mv["amount_residual"] - mv["amount_total"]) < 0.01:
+                self._pay_invoice(mid, min(d.paid, mv["amount_residual"]), d.date)
         return self._ref("account.move", mid, f"Vendor bill {d.id} ({d.total:g})")
 
     def record_payment(self, p: Payment, party: ErpRef) -> ErpRef:
@@ -265,20 +271,62 @@ class OdooAdapter(ERPAdapter):
         return self._ref("account.move", mid, f"Opening balance {o.amount:g}")
 
     # ---------------------------------------------------------------- reads
-    def receivables(self) -> list[dict]:
-        rows = self.call("account.move", "read_group", [[["move_type", "=", "out_invoice"], ["state", "=", "posted"]],
+    def _balances(self, move_type: str, payment_type: str) -> list[dict]:
+        rows = self.call("account.move", "read_group", [[["move_type", "=", move_type], ["state", "=", "posted"]],
                                                          ["amount_residual:sum"], ["partner_id"]], {"lazy": False})
         bal: dict[int, dict] = {}
         for r in rows:
+            if not r["partner_id"]:
+                continue
             pid, name = r["partner_id"]
             bal[pid] = {"party": name, "amount": round(r["amount_residual"], 2), "ref_url": self.link("res.partner", pid)}
-        # unallocated customer payments also reduce what they owe
-        pays = self.call("account.payment", "search_read", [[["payment_type", "=", "inbound"], ["state", "not in", ["draft", "canceled", "cancel"]], ["is_reconciled", "=", False]]],
+        # unallocated payments also reduce what is owed
+        pays = self.call("account.payment", "search_read", [[["payment_type", "=", payment_type], ["state", "not in", ["draft", "canceled", "cancel"]], ["is_reconciled", "=", False]]],
                          {"fields": ["partner_id", "amount"]})
         for p in pays:
             if p["partner_id"] and p["partner_id"][0] in bal:
                 bal[p["partner_id"][0]]["amount"] = round(bal[p["partner_id"][0]]["amount"] - p["amount"], 2)
         return sorted(bal.values(), key=lambda x: -x["amount"])
+
+    def receivables(self) -> list[dict]:
+        return self._balances("out_invoice", "inbound")
+
+    def payables(self) -> list[dict]:
+        return self._balances("in_invoice", "outbound")
+
+    def documents(self, open_only: bool = True, modified_since: str | None = None) -> list[dict]:
+        """Posted customer invoices + vendor bills with their lines (Zariya Switch reader and dual-run change feed).
+        `amount` of a line is the net amount (after discount, before tax); `residual` is what is still unpaid."""
+        dom: list = [["move_type", "in", ["out_invoice", "in_invoice"]], ["state", "=", "posted"]]
+        if open_only:
+            dom.append(["amount_residual", ">", 0.005])
+        if modified_since:
+            dom.append(["write_date", ">=", modified_since])
+        moves = self.call("account.move", "search_read", [dom], {"fields": [
+            "name", "ref", "partner_id", "invoice_date", "date", "move_type", "amount_total", "amount_residual", "write_date"], "order": "id"})
+        if not moves:
+            return []
+        pids = sorted({m["partner_id"][0] for m in moves if m["partner_id"]})
+        prefs = {r["id"]: r.get("ref") or "" for r in self.call("res.partner", "read", [pids], {"fields": ["ref"]})} if pids else {}
+        ids = [m["id"] for m in moves]
+        lines: list[dict] = []
+        for i in range(0, len(ids), 500):
+            lines += self.call("account.move.line", "search_read", [[["move_id", "in", ids[i:i + 500]], ["display_type", "=", "product"]]],
+                               {"fields": ["move_id", "product_id", "name", "quantity", "price_subtotal", "product_uom_id"]})
+        prod_ids = sorted({l["product_id"][0] for l in lines if l["product_id"]})
+        prods = {r["id"]: r for r in self.call("product.product", "read", [prod_ids], {"fields": ["name", "default_code"]})} if prod_ids else {}
+        by_move: dict[int, list] = {}
+        for l in lines:
+            pr = prods.get(l["product_id"][0]) if l["product_id"] else None
+            by_move.setdefault(l["move_id"][0], []).append({
+                "item": pr["name"] if pr else (l["name"] or "Misc"), "item_ref": (pr or {}).get("default_code") or "",
+                "qty": float(l["quantity"] or 0), "uom": (l["product_uom_id"] or [0, "Units"])[1], "amount": float(l["price_subtotal"] or 0),
+                "is_product": bool(pr)})
+        return [{"kind": "sale" if m["move_type"] == "out_invoice" else "purchase", "number": m["name"], "ref": m["ref"] or "",
+                 "party": (m["partner_id"] or [0, ""])[1], "party_ref": prefs.get((m["partner_id"] or [0])[0], ""),
+                 "date": m["invoice_date"] or m["date"], "total": float(m["amount_total"]), "residual": float(m["amount_residual"]),
+                 "lines": by_move.get(m["id"], []), "ref_url": self.link("account.move", m["id"]), "modified": m["write_date"]}
+                for m in moves]
 
     def sales_lines(self) -> list[dict]:
         lines = self.call("account.move.line", "search_read", [[["move_id.move_type", "=", "out_invoice"], ["move_id.state", "=", "posted"],
@@ -301,8 +349,10 @@ class OdooAdapter(ERPAdapter):
                  "sale_price": r["list_price"], "cost_price": r["standard_price"]} for r in rows]
 
     def stock_levels(self) -> list[dict]:
-        prods = self.call("product.product", "search_read", [[["default_code", "like", "I-"]]], {"fields": ["name", "qty_available", "uom_id"]})
-        return [{"item": p["name"], "qty": p["qty_available"], "uom": p["uom_id"][1], "ref_url": self.link("product.product", p["id"])} for p in prods]
+        storable = [["is_storable", "=", True]] if "is_storable" in self.fields("product.product") else [["type", "=", "product"]]
+        prods = self.call("product.product", "search_read", [storable], {"fields": ["name", "default_code", "qty_available", "uom_id"]})
+        return [{"item": p["name"], "ref": p.get("default_code") or "", "qty": p["qty_available"], "uom": p["uom_id"][1],
+                 "ref_url": self.link("product.product", p["id"])} for p in prods]
 
 
 def _note(prov, aliases: list[str] | None = None) -> str:

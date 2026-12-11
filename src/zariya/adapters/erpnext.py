@@ -67,7 +67,17 @@ class ERPNextAdapter(ERPAdapter):
                 return out[:limit] if limit else out
 
     def insert(self, doctype: str, doc: dict) -> dict:
-        return self.post(f"/api/resource/{urllib.parse.quote(doctype)}", doc)["data"]
+        """MariaDB can pick a parallel writer as a deadlock victim (seen live on Journal Entries). The victim's
+        transaction is rolled back completely, so retrying the same insert is safe and cannot duplicate."""
+        import time as _t
+        for attempt in range(4):
+            try:
+                return self.post(f"/api/resource/{urllib.parse.quote(doctype)}", doc)["data"]
+            except http.HttpError as e:
+                if attempt == 3 or ("QueryDeadlockError" not in str(e) and "Deadlock found" not in str(e)):
+                    raise
+                _t.sleep(0.5 * (2 ** attempt))
+        raise RuntimeError("unreachable")
 
     def link(self, doctype: str, name: str) -> str:
         slug = doctype.lower().replace(" ", "-")
@@ -80,7 +90,7 @@ class ERPNextAdapter(ERPAdapter):
     def company(self) -> dict:
         if self._company is None:
             comps = self.find("Company", [], ["name", "abbr", "default_receivable_account", "default_payable_account",
-                                              "default_cash_account", "default_currency"])
+                                              "default_cash_account", "default_currency", "stock_adjustment_account"])
             if not comps:
                 raise RuntimeError("ERPNext setup wizard not completed (no Company)")
             self._company = comps[0]
@@ -195,6 +205,14 @@ class ERPNextAdapter(ERPAdapter):
         doc = self.insert("Purchase Invoice", {
             "supplier": self._supplier(party), "posting_date": d.date, "set_posting_time": 1, "bill_no": d.id, "bill_date": d.date,
             "due_date": d.date, "remarks": _note(d.provenance, None, d.id), "items": self._items(d.lines, items), "docstatus": 1})
+        if d.paid:
+            pe = self.post("/api/method/erpnext.accounts.doctype.payment_entry.payment_entry.get_payment_entry",
+                           {"dt": "Purchase Invoice", "dn": doc["name"]})["message"]
+            pe.update({"paid_amount": d.paid, "received_amount": d.paid, "posting_date": d.date, "reference_no": f"{d.id}-PAY",
+                       "reference_date": d.date, "docstatus": 1})
+            for r in pe.get("references", []):
+                r["allocated_amount"] = min(d.paid, r.get("outstanding_amount", d.paid))
+            self.insert("Payment Entry", pe)
         return self._ref("Purchase Invoice", doc["name"], f"Purchase Invoice {d.total:g}")
 
     def record_payment(self, p: Payment, party: ErpRef) -> ErpRef:
@@ -215,10 +233,18 @@ class ERPNextAdapter(ERPAdapter):
         bins = self.find("Bin", [["item_code", "=", item.id], ["warehouse", "=", self.warehouse()]], ["actual_qty"])
         if (bins and abs(bins[0]["actual_qty"] - s.qty) < 1e-6) or (not bins and s.qty == 0):
             return self._ref("Item", item.id, f"Stock already {s.qty:g}")
-        doc = self.insert("Stock Reconciliation", {
-            "purpose": "Stock Reconciliation" if bins else "Opening Stock", "posting_date": "2026-11-01", "set_posting_time": 1,
-            "expense_account": self.account("temp_opening"),
-            "items": [{"item_code": item.id, "warehouse": self.warehouse(), "qty": s.qty}], "docstatus": 1})
+        # opening stock is dated before the migrated history; a later count (sync, dual-run bridge) is posted at the
+        # ERP's own "now" (its time zone, not the Lambda's UTC clock), otherwise it lands before today's sales
+        when = {"set_posting_time": 0} if bins else {"set_posting_time": 1, "posting_date": "2026-11-01"}
+        try:
+            doc = self.insert("Stock Reconciliation", {
+                "purpose": "Stock Reconciliation" if bins else "Opening Stock", **when,
+                "expense_account": self.account("temp_opening") if not bins else self.company.get("stock_adjustment_account") or self.account("temp_opening"),
+                "items": [{"item_code": item.id, "warehouse": self.warehouse(), "qty": s.qty}], "docstatus": 1})
+        except http.HttpError as e:
+            if "EmptyStockReconciliationItemsError" in str(e):
+                return self._ref("Item", item.id, f"Stock already {s.qty:g}")
+            raise
         return self._ref("Stock Reconciliation", doc["name"], f"Stock {s.qty:g}")
 
     def set_opening(self, o: OpeningBalance, party: ErpRef) -> ErpRef:
@@ -243,6 +269,57 @@ class ERPNextAdapter(ERPAdapter):
             bal[r["party"]] = bal.get(r["party"], 0) + (r["debit"] or 0) - (r["credit"] or 0)
         return sorted([{"party": k, "amount": round(v, 2), "ref_url": self.link("Customer", k)} for k, v in bal.items()],
                       key=lambda x: -x["amount"])
+
+    def payables(self) -> list[dict]:
+        rows = self.find("GL Entry", [["party_type", "=", "Supplier"], ["is_cancelled", "=", 0]], ["party", "debit", "credit"], limit=0)
+        bal: dict[str, float] = {}
+        for r in rows:
+            bal[r["party"]] = bal.get(r["party"], 0) + (r["credit"] or 0) - (r["debit"] or 0)
+        return sorted([{"party": k, "amount": round(v, 2), "ref_url": self.link("Supplier", k)} for k, v in bal.items()],
+                      key=lambda x: -x["amount"])
+
+    def documents(self, open_only: bool = True, modified_since: str | None = None) -> list[dict]:
+        """Submitted Sales / Purchase Invoices with lines (Zariya Switch reader and dual-run change feed).
+        Returns (credit notes) are left out: the per-customer balance check covers them."""
+        cids = {c["name"]: _cid(c.get("customer_details")) for c in self.find("Customer", [], ["name", "customer_details"], limit=0)}
+        cids |= {c["name"]: _cid(c.get("supplier_details")) for c in self.find("Supplier", [], ["name", "supplier_details"], limit=0)}
+        items = {r["item_code"]: (r.get("item_name") or r["item_code"], _cid(r.get("description")) or "")
+                 for r in self.find("Item", [], ["item_code", "item_name", "description"], limit=0)}
+        out: list[dict] = []
+        for doctype, kind, party_f, ref_f in (("Sales Invoice", "sale", "customer", "po_no"), ("Purchase Invoice", "purchase", "supplier", "bill_no")):
+            flt: list = [["docstatus", "=", 1], ["is_return", "=", 0]]
+            if open_only:
+                flt.append(["outstanding_amount", ">", 0.005])
+            if modified_since:
+                flt.append(["modified", ">=", modified_since])
+            heads = self.find(doctype, flt, ["name", party_f, "posting_date", "grand_total", "rounded_total", "outstanding_amount", ref_f, "modified"], limit=0)
+            if not heads:
+                continue
+            lines: dict[str, list] = {}
+            child = f"`tab{doctype} Item`"
+            names = [h["name"] for h in heads]
+            for i in range(0, len(names), 100):
+                try:
+                    rows = self.find(doctype, [["name", "in", names[i:i + 100]]],
+                                     ["name", f"{child}.item_code", f"{child}.qty", f"{child}.uom", f"{child}.net_amount"], limit=0)
+                except http.HttpError:
+                    rows = []
+                    for n in names[i:i + 100]:
+                        d = self.get(f"/api/resource/{urllib.parse.quote(doctype)}/{urllib.parse.quote(n)}")["data"]
+                        rows += [{"name": n, "item_code": it["item_code"], "qty": it["qty"], "uom": it.get("uom"), "net_amount": it.get("net_amount", it.get("amount"))}
+                                 for it in d.get("items", [])]
+                for r in rows:
+                    if not r.get("item_code"):
+                        continue
+                    nm, cid = items.get(r["item_code"], (r["item_code"], ""))
+                    lines.setdefault(r["name"], []).append({"item": nm, "item_ref": cid or r["item_code"], "qty": float(r.get("qty") or 0),
+                                                            "uom": r.get("uom") or "Nos", "amount": float(r.get("net_amount") or 0), "is_product": True})
+            for h in heads:
+                total = float(h.get("rounded_total") or h.get("grand_total") or 0)
+                out.append({"kind": kind, "number": h["name"], "ref": h.get(ref_f) or "", "party": h[party_f], "party_ref": cids.get(h[party_f], ""),
+                            "date": h["posting_date"], "total": total, "residual": float(h.get("outstanding_amount") or 0),
+                            "lines": lines.get(h["name"], []), "ref_url": self.link(doctype, h["name"]), "modified": h["modified"]})
+        return out
 
     def sales_lines(self) -> list[dict]:
         try:  # one paged query with the child table joined (Frappe get_list supports `tabChild`.field)

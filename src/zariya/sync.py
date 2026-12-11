@@ -151,8 +151,9 @@ def proposal_from_doc(store: Store, tenant: str, ds: Dataset, kind: str, o: Any,
          "risk": "money" if kind == "payment" else "normal", "new_party": False,
          "object": {k: v for k, v in o.__dict__.items() if k not in ("lines", "provenance")} | {"provenance": [pv.__dict__ for pv in o.provenance]},
          "lines": [l.__dict__ for l in getattr(o, "lines", [])],
-         "party": ds.parties[o.party_id].__dict__ | {"provenance": []},
-         "items": {l.item_id: ds.items[l.item_id].__dict__ | {"provenance": []} for l in getattr(o, "lines", [])},
+         "party": (ds.parties[o.party_id].__dict__ | {"provenance": []}) if getattr(o, "party_id", None) else None,
+         "items": {iid: ds.items[iid].__dict__ | {"provenance": []}
+                   for iid in [l.item_id for l in getattr(o, "lines", [])] + ([o.item_id] if getattr(o, "item_id", None) else [])},
          "cites": [pv.cite() for pv in o.provenance]}
     store.put(tenant, f"PROPOSAL#{pid}", p)
     return p
@@ -252,10 +253,13 @@ def _approve(store: Store, tenant: str, p: dict, actor: str, adapter: ERPAdapter
     if kind in ("sale", "purchase"):
         lines = [DocLine(l["item_id"], l["qty"], l["uom"], l["rate"]) for l in p["lines"]]
         cls = SalesDoc if kind == "sale" else PurchaseDoc
-        doc = cls(obj["party_id"], obj["date"], lines, paid=obj.get("paid", 0), provenance=prov)
-        ref = adapter.create_sale(doc, party_ref(), item_refs(), live=True) if kind == "sale" else adapter.create_purchase(doc, party_ref(), item_refs())
+        # keep the proposal's id: it is the idempotency key in the ERP (a bridged invoice keeps its SW- reference)
+        doc = cls(obj["party_id"], obj["date"], lines, paid=obj.get("paid", 0), provenance=prov, id=obj.get("id") or "")
+        # a bridged document is a COPY of one already in the source ERP: stock is mirrored separately (stock proposals)
+        live = not p.get("bridge")
+        ref = adapter.create_sale(doc, party_ref(), item_refs(), live=live) if kind == "sale" else adapter.create_purchase(doc, party_ref(), item_refs())
     elif kind == "payment":
-        ref = adapter.record_payment(Payment(obj["party_id"], obj["date"], obj["amount"], obj["direction"], prov), party_ref())
+        ref = adapter.record_payment(Payment(obj["party_id"], obj["date"], obj["amount"], obj["direction"], prov, id=obj.get("id") or ""), party_ref())
     elif kind == "stock":
         it = item_refs()
         ref = adapter.set_stock(StockLevel(obj["item_id"], obj["qty"], obj["uom"], prov), it[obj["item_id"]])

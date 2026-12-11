@@ -286,6 +286,55 @@ class DolibarrAdapter(ERPAdapter):
         return sorted([{"party": names.get(k, k), "amount": round(v, 2), "ref_url": self.link("thirdparty", k)} for k, v in bal.items() if v > 0.005],
                       key=lambda x: -x["amount"])
 
+    def _remain(self, inv: dict, supplier: bool) -> float:
+        if str(inv.get("paye")) == "1":
+            return 0.0
+        if inv.get("remaintopay") not in (None, ""):
+            return float(inv["remaintopay"])
+        if inv.get("totalpaid") not in (None, ""):
+            return float(inv.get("total_ttc") or 0) - float(inv["totalpaid"])
+        try:  # supplier invoices do not always carry the paid amount: add up their payments
+            pays = self.call("GET", f"/{'supplierinvoices' if supplier else 'invoices'}/{inv['id']}/payments") or []
+        except http.HttpError:
+            pays = []
+        return float(inv.get("total_ttc") or 0) - sum(float(x.get("amount") or 0) for x in pays)
+
+    def documents(self, open_only: bool = True, modified_since: str | None = None) -> list[dict]:
+        """Validated customer + supplier invoices with lines (Zariya Switch reader and dual-run change feed).
+        `modified` is Dolibarr's modification timestamp (Unix seconds, as text). Credit notes are left out."""
+        th = {str(t["id"]): (t["name"], _cid(t.get("note_private"))) for t in self.list("/thirdparties")}
+        prods = {str(p["id"]): (p["label"], p["ref"]) for p in self.list("/products")}
+        out: list[dict] = []
+        for path, kind, ref_f, link in (("/invoices", "sale", "ref_client", "invoice"), ("/supplierinvoices", "purchase", "ref_supplier", "supplierinvoice")):
+            flt = "(t.fk_statut:=:1) and (t.paye:=:0)" if open_only else "(t.fk_statut:>:0)"
+            for inv in self.list(path, flt):
+                if str(inv.get("type", "0")) not in ("0", ""):
+                    continue
+                mod = str(inv.get("date_modification") or inv.get("tms") or "")
+                if modified_since and mod.isdigit() and int(mod) < int(modified_since):
+                    continue
+                lines = []
+                for l in inv.get("lines") or []:
+                    pr = prods.get(str(l.get("fk_product") or ""))
+                    lines.append({"item": pr[0] if pr else (l.get("product_label") or l.get("desc") or l.get("description") or "Misc"),
+                                  "item_ref": pr[1] if pr else "", "qty": float(l.get("qty") or 0), "uom": "pcs",
+                                  "amount": float(l.get("total_ht") or 0), "is_product": bool(pr)})
+                name, cid = th.get(str(inv.get("socid")), ("", ""))
+                out.append({"kind": kind, "number": inv.get("ref") or str(inv["id"]), "ref": inv.get(ref_f) or "", "party": name, "party_ref": cid,
+                            "date": _date(inv.get("date")), "total": float(inv.get("total_ttc") or 0),
+                            "residual": round(self._remain(inv, kind == "purchase"), 2), "lines": lines,
+                            "ref_url": self.link(link, inv["id"]), "modified": mod})
+        if open_only:
+            out = [d for d in out if d["residual"] > 0.005]
+        return out
+
+    def payables(self) -> list[dict]:
+        bal: dict[str, float] = {}
+        for d in self.documents(open_only=True):
+            if d["kind"] == "purchase":
+                bal[d["party"]] = bal.get(d["party"], 0) + d["residual"]
+        return sorted([{"party": k, "amount": round(v, 2)} for k, v in bal.items()], key=lambda x: -x["amount"])
+
     def sales_lines(self) -> list[dict]:
         names = self._names()
         out = []
@@ -301,10 +350,17 @@ class DolibarrAdapter(ERPAdapter):
                 for p in self.list("/products", includestockdata=1)]
 
     def parties(self) -> list[dict]:
-        return [{"name": t["name"], "ref": "", "phone": t.get("phone") or "", "city": t.get("town") or "",
+        return [{"name": t["name"], "ref": _cid(t.get("note_private")), "phone": t.get("phone") or "", "city": t.get("town") or "",
                  "roles": (["customer"] if str(t.get("client")) in ("1", "3") else []) + (["supplier"] if str(t.get("fournisseur")) == "1" else [])}
                 for t in self.list("/thirdparties")]
 
     def items(self) -> list[dict]:
         return [{"name": p["label"], "ref": p["ref"], "uom": "pcs", "sale_price": float(p.get("price") or 0), "cost_price": float(p.get("cost_price") or 0)}
                 for p in self.list("/products")]
+
+
+def _cid(text: str | None) -> str:
+    """The canonical id Zariya wrote into a record's note ("Created by Zariya AI [P-...]")."""
+    import re
+    m = re.search(r"\[((?:P|I)-[0-9a-f]{10})\]", text or "")
+    return m.group(1) if m else ""
