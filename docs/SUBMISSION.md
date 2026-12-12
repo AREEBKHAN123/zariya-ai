@@ -7,7 +7,7 @@
 | Product | Zariya AI |
 | Team / members | _fill in: Yaseen, Areeb_ |
 | Tracks | Orders & Operations (primary), Growth, People & Teams |
-| GitHub | https://github.com/mindofyaseen/zariya-ai |
+| GitHub | https://github.com/AREEBKHAN123/zariya-ai (copy of mindofyaseen/zariya-ai with the latest work) |
 | Live app | https://main.dmu9vgoho7rgs.amplifyapp.com (press "Demo shuru karein", no sign-up needed) |
 | Demo video | _fill in: public link_ |
 
@@ -25,7 +25,7 @@
 
 ## Before sending
 
-- [ ] The repo has the latest commits (Areeb's push needs collaborator access from Yaseen)
+- [ ] The repo has the latest commits (pushed to AREEBKHAN123/zariya-ai)
 - [ ] The demo button works on the live app
 - [ ] Video link is public
 - [ ] Team names and tracks filled in
