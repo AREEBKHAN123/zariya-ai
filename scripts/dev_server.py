@@ -9,6 +9,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
+_wa_env = ROOT / ".env.whatsapp"  # dev only, gitignored: ZARIYA_WA_ACCESS_TOKEN=... (see docs/WHATSAPP_SETUP.md)
+if _wa_env.exists():
+    for _line in _wa_env.read_text(encoding="utf-8").splitlines():
+        _k, _, _v = _line.strip().partition("=")
+        if _k.startswith("ZARIYA_WA_") and _v.strip():
+            os.environ.setdefault(_k, _v.strip())
 os.environ.setdefault("ZARIYA_LOCAL_STORE", str(ROOT / ".local-store"))
 os.environ.setdefault("ZARIYA_LOCAL_KEYS", "dev=demo-karachi-traders")
 os.environ.setdefault("ZARIYA_LLM_CACHE_DIR", str(ROOT / ".llm-cache"))
