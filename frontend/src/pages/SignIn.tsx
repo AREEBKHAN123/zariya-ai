@@ -66,7 +66,7 @@ export default function SignIn() {
       <section className="relative flex flex-col overflow-hidden bg-ink px-8 py-10 text-white lg:min-h-screen lg:px-14">
         <Wordmark light />
         <div className="mt-auto max-w-lg pt-14">
-          <h1 className="font-display text-[2.6rem] font-bold leading-[1.05] tracking-tight lg:text-[3.3rem]">WhatsApp aur Excel se ERP tak.</h1>
+          <h1 className="text-balance font-display text-[2.6rem] font-bold leading-[1.05] tracking-tight lg:text-[3.3rem]">WhatsApp aur Excel se ERP tak.</h1>
           <p className="mt-5 max-w-md text-lg text-white/75">
             Zariya reads your chats, khata sheets and parchis, cleans them, and writes them into a real ERP. Your staff keep using WhatsApp. Nothing reaches the ERP until you approve it.
           </p>
