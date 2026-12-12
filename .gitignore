@@ -21,3 +21,14 @@ web/config.js
 *.plan
 *.tfplan
 !sample_data/madina_electric/*.zip
+
+# AI-agent working files and internal progress notes: kept locally, not published
+CLAUDE.md
+AGENTS.md
+docs/CONTEXT.md
+docs/PROGRESS.md
+.claude/
+.env.whatsapp
+docs/PLAN_V3.md
+docs/PLAN_V4_ERP_TO_ERP.md
+docs/Zariya-AI-pitch.pptx

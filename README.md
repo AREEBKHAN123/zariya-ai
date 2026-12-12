@@ -10,6 +10,7 @@
 
 - **Live demo:** https://main.dmu9vgoho7rgs.amplifyapp.com (press **"Demo shuru karein"**: no sign-up, a 2-hour session on the fictional demo business)
 - **Demo ERPs:** [Odoo 18](https://odoo-18-206-33-15.sslip.io) and [ERPNext v16](https://erpnext-18-206-33-15.sslip.io), both self-hosted on AWS and both running the fictional company data
+- **Pitch deck:** [`docs/Zariya-AI-pitch-v2.pptx`](docs/Zariya-AI-pitch-v2.pptx) (speaker notes inside) · **Demo video script:** [`docs/VIDEO_DEMO_SCRIPT.md`](docs/VIDEO_DEMO_SCRIPT.md) · **Submission:** [`docs/SUBMISSION.md`](docs/SUBMISSION.md)
 
 Built for **AWSome Build Hackathon 1.0 (GIKI), theme "Karobar, Redefined"**. Tracks: Orders & Operations (primary), Growth, People & Teams.
 
@@ -141,7 +142,7 @@ How to connect one of the SaaS ERPs: [`docs/ERP_CREDENTIALS.md`](docs/ERP_CREDEN
 python -m venv .venv && .venv/Scripts/pip install -r requirements-dev.txt   # (bin/ on Linux/macOS)
 cd frontend && npm ci && npm run build && cd ..   # React app; the dev server serves frontend/dist
 python scripts/dev_server.py                  # local sign-in: any email, no password (dev issuer, never on AWS)
-python -m pytest -q tests                     # 86 tests, offline
+python -m pytest -q tests                     # 87 tests, offline
 # UI work with hot reload: cd frontend && npm run dev   (http://localhost:5173, proxies /api to :8787)
 
 # deploy to AWS (us-east-1)
@@ -163,7 +164,7 @@ infra/terraform/  bootstrap state + modules: network, security, storage, data, c
 scripts/          dev server, Lambda build, ERP bootstrap/reset, sample-data generator, cloud E2E test
 sample_data/      FICTIONAL Al-Noor Traders: messy Excel, WhatsApp chat, 3 parchi photos; 500- and 5,000-customer sets with answer keys
 tests/            offline pytest suite
-docs/             PRD, context, progress, Well-Architected review, demo script, judge Q&A, ERP credentials
+docs/             PRD, Well-Architected review, demo and video scripts, judge Q&A, pitch deck, WhatsApp setup, ERP credentials, submission
 ```
 
 ## Known limits
@@ -189,4 +190,4 @@ SaaS per business location: a one-time migration fee plus a monthly sync and Ask
 
 ## Code reuse disclosure
 
-This repository was **created fresh for the hackathon** (`mindofyaseen/zariya-ai`). No code from the earlier project that used the "UNSEEN" name was reused. Third-party software runs as-is and is not vendored: Odoo 18 Community (LGPL-3), ERPNext/Frappe v16 via `frappe_docker` (GPL-3), Caddy, and the Python libraries in `requirements*.txt` (openpyxl, boto3, pytest, pillow, qrcode). The app UI has no third-party front-end code. AI coding assistance: Claude Code (see commit trailers).
+This repository was **created fresh for the hackathon** by our team. No code from the earlier project that used the "UNSEEN" name was reused. Third-party software runs as-is and is not vendored: Odoo 18 Community (LGPL-3), ERPNext/Frappe v16 via `frappe_docker` (GPL-3), Caddy, and the Python libraries in `requirements*.txt` (openpyxl, boto3, pytest, pillow, qrcode). The app UI has no third-party front-end code. AI coding assistance: Claude Code (see commit trailers).

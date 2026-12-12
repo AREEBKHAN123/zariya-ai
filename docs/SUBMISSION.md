@@ -7,7 +7,7 @@
 | Product | Zariya AI |
 | Team / members | _fill in: Yaseen, Areeb_ |
 | Tracks | Orders & Operations (primary), Growth, People & Teams |
-| GitHub | https://github.com/AREEBKHAN123/zariya-ai (copy of mindofyaseen/zariya-ai with the latest work) |
+| GitHub | https://github.com/AREEBKHAN123/zariya-ai |
 | Live app | https://main.dmu9vgoho7rgs.amplifyapp.com (press "Demo shuru karein", no sign-up needed) |
 | Demo video | _fill in: public link_ |
 
