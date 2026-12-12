@@ -32,9 +32,15 @@ def summarize(kind: str, obj: Any, ds: Dataset) -> str:
     if kind in ("sale", "purchase"):
         party = ds.parties[obj.party_id].name
         lines = ", ".join(f"{l.qty:g} {l.uom} {ds.items[l.item_id].name} @ {_fmt(l.rate)}" for l in obj.lines)
-        credit = obj.total - obj.paid
-        tail = f"Cash mila {_fmt(obj.paid)}, udhaar {_fmt(credit)}." if kind == "sale" and obj.paid else (f"Poora udhaar." if kind == "sale" else "")
         verb = "ko becha" if kind == "sale" else "se khareeda"
+        if any(l.rate <= 0 for l in obj.lines):  # never show "Rs 0" or a negative udhaar as if it were real
+            paid = f" Cash mila {_fmt(obj.paid)}." if obj.paid else ""
+            return f"{party} {verb}: {lines.replace(' @ 0', ' @ ?')}.{paid} Rate nahi likha: rate ya total bhejein, phir approve karein.".strip()
+        credit = obj.total - obj.paid
+        if kind == "sale" and obj.paid > obj.total + 0.01:
+            tail = f"Cash mila {_fmt(obj.paid)}, jo total se zyada hai: check karein."
+        else:
+            tail = f"Cash mila {_fmt(obj.paid)}, udhaar {_fmt(credit)}." if kind == "sale" and obj.paid else (f"Poora udhaar." if kind == "sale" else "")
         return f"{party} {verb}: {lines}. Total Rs {_fmt(obj.total)}. {tail}".strip()
     if kind == "payment":
         party = ds.parties[obj.party_id].name
@@ -197,6 +203,8 @@ def decide(store: Store, tenant: str, pid: str, decision: str, actor: str, adapt
         return p
     if adapter is None:
         raise ValueError("approve needs an ERP")
+    if not edits and any(float(l.get("rate") or 0) <= 0 for l in p.get("lines", [])):
+        raise ValueError("rate missing: send the rate or total for this entry, then approve")
     if p.get("needs_confirm") and not confirm:
         raise PermissionError("this entry has warnings (" + "; ".join(c["text"] for c in p.get("checks", []) if c["level"] == "warn")[:300]
                               + "): approve again with confirm=true")

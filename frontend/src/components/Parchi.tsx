@@ -46,7 +46,7 @@ export function Parchi({ p, onDone, compact }: { p: Proposal; onDone?: () => voi
           {p.new_party && <span className="tag">new customer</span>}
           {!pending && <span className={`tag ${p.status === "approved" ? "tag-good" : p.status === "rejected" ? "tag-bad" : ""}`}>{p.status}</span>}
         </div>
-        <span className="parchi-amt num">{rs(amountOf(p))}</span>
+        {p.lines?.some((l) => !l.rate) ? <span className="tag tag-warn">Rate missing</span> : <span className="parchi-amt num">{rs(amountOf(p))}</span>}
       </div>
       <p className="mt-1.5 font-semibold leading-snug">{p.summary}</p>
       {!compact && p.raw && <p className="mt-1 text-sm text-muted">“{p.raw.length > 220 ? p.raw.slice(0, 220) + "…" : p.raw}”</p>}

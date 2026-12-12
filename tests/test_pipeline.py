@@ -75,3 +75,28 @@ def test_model_rate_must_be_written_in_the_message():
     ev3 = [{"kind": "sale", "party": "Ali", "source_line": 1, "lines": [{"item": "Cheeni", "qty": "2", "rate": "4.5k"}]}]
     ds3 = events_to_dataset(ev3, {1: ("2026-12-11", "Ali ko 2 bori cheeni di 4.5k wali")}, "whatsapp", "t")
     assert ds3.sales[0].lines[0].rate == 4500
+
+
+def test_written_total_gives_the_rate_and_a_missing_rate_blocks_approval():
+    """'Areeb ko bheja: 10 pcs dhood, 2400, cash mila 1000' became 'Dhood @ 0, total 0, udhaar -1000'."""
+    from zariya.extract.events import events_to_dataset
+    from zariya.sync import summarize
+    raw = "owner: Areeb ko bheja: 10 pcs dhood , 2400, cash mila 1000, udhaar 1400"
+    # the model gives the total as "amount" and no rate -> rate = 2400 / 10, computed in code
+    ev = [{"kind": "sale", "party": "Areeb", "source_line": 1, "amount": "2400", "paid": "1000",
+           "lines": [{"item": "Dhood", "qty": "10", "unit": "pcs"}]}]
+    ds = events_to_dataset(ev, {1: ("2026-12-12", raw)}, "whatsapp", "t")
+    s = ds.sales[0]
+    assert s.lines[0].rate == 240 and s.total == 2400 and s.paid == 1000
+    assert "udhaar 1,400" in summarize("sale", s, ds)
+    # the model calls the total the rate -> still 240 each, not 10 x 2400
+    ev2 = [{"kind": "sale", "party": "Areeb", "source_line": 1, "amount": "2400", "paid": "1000",
+            "lines": [{"item": "Dhood", "qty": "10", "rate": "2400"}]}]
+    ds2 = events_to_dataset(ev2, {1: ("2026-12-12", raw)}, "whatsapp", "t")
+    assert ds2.sales[0].lines[0].rate == 240
+    # no rate, no total, unknown item -> the draft says so; it never shows Rs 0 or a negative udhaar
+    ev3 = [{"kind": "sale", "party": "Areeb", "source_line": 1, "paid": "1000",
+            "lines": [{"item": "Lassi", "qty": "10"}]}]
+    ds3 = events_to_dataset(ev3, {1: ("2026-12-12", "owner: Areeb ko 10 lassi di, cash mila 1000")}, "whatsapp", "t")
+    text = summarize("sale", ds3.sales[0], ds3)
+    assert "Rate nahi likha" in text and "-1" not in text and "@ ?" in text

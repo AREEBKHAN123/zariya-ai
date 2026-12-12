@@ -181,6 +181,12 @@ def _ground_rates(events: list[dict], line_lookup: dict | None) -> list[str]:
             if rate is None:
                 continue
             seen = sum(1 for w in written if abs(w - rate) < 0.01)
+            total = parse_number(e.get("amount"))
+            qty = parse_number(l.get("qty"))
+            if total is not None and qty and qty > 1 and abs(total - rate) < 0.01 and seen < 2:
+                notes.append(f"{l.get('rate')} for {l.get('item')} is the total, not the rate")
+                l["rate"] = None  # events_to_dataset computes rate = total / qty
+                continue
             if seen == 0 or (paid is not None and abs(paid - rate) < 0.01 and seen < 2):
                 notes.append(f"rate {l.get('rate')} for {l.get('item')} is not written as a price in the message")
                 l["rate"] = None
@@ -226,8 +232,16 @@ def events_to_dataset(events: list[dict], line_lookup: dict[int, tuple[str, str]
                 ds.xray.append(CleaningAction("number", str(l["rate"]), f"{rate:g}", "Converted written price to a number", [prov]))
             item = res.item(str(l["item"]), prov, uom=unit, price=rate if kind == "sale" else None)
             if rate is None:
-                rate = (item.sale_price if kind == "sale" else item.cost_price) or 0
-                ds.xray.append(CleaningAction("missing", "(no rate)", f"{rate:g}", "Rate not written; used last known price for this item", [prov]))
+                total = parse_number(e.get("amount"))
+                one_line = len([x for x in e.get("lines", []) if x.get("item")]) == 1
+                if (one_line and total and qty and kind in ("sale", "purchase")
+                        and any(abs(w - total) < 0.01 for w in _numbers_written(raw))):
+                    rate = round(total / qty, 2)  # "10 dhood, 2400": the total is written, the rate is computed in code
+                    ds.xray.append(CleaningAction("missing", "(no rate)", f"{rate:g}", f"Rate not written; total {total:g} / qty {qty:g}", [prov]))
+                else:
+                    rate = (item.sale_price if kind == "sale" else item.cost_price) or 0
+                    ds.xray.append(CleaningAction("missing", "(no rate)", f"{rate:g}",
+                                                  "Rate not written; used last known price for this item" if rate else "Rate not written and no known price", [prov]))
             if kind == "stock_count":
                 ds.stock.append(StockLevel(item.id, qty, unit, [prov]))
             else:
