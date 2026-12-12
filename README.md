@@ -188,6 +188,15 @@ docs/             PRD, Well-Architected review, demo and video scripts, judge Q&
 
 SaaS per business location: a one-time migration fee plus a monthly sync and Ask subscription, priced in PKR. The ERP partners and resellers who currently lose deals at the migration step are a channel.
 
+## Team
+
+| | Role |
+|---|---|
+| **Areeb Khan** ([@AREEBKHAN123](https://github.com/AREEBKHAN123)) | WhatsApp bot, sign-in (Cognito), the web app UI, AWS deployment, pitch |
+| **Yaseen** ([@mindofyaseen](https://github.com/mindofyaseen)) | Product owner, core platform: migration engine, ERP adapters, AWS infrastructure |
+
+Built together for AWSome Build Hackathon 1.0 at GIKI.
+
 ## Code reuse disclosure
 
 This repository was **created fresh for the hackathon** by our team. No code from the earlier project that used the "UNSEEN" name was reused. Third-party software runs as-is and is not vendored: Odoo 18 Community (LGPL-3), ERPNext/Frappe v16 via `frappe_docker` (GPL-3), Caddy, and the Python libraries in `requirements*.txt` (openpyxl, boto3, pytest, pillow, qrcode). The app UI has no third-party front-end code. AI coding assistance: Claude Code (see commit trailers).
