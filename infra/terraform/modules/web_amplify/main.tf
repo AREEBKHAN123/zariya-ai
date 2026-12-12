@@ -14,7 +14,7 @@ resource "aws_amplify_app" "web" {
   }
   custom_rule {
     # single-page app: any path without a file extension (/team, /whatsapp) serves index.html (Amplify docs SPA rule)
-    source = "</^[^.]+$|\\.(?!(css|gif|ico|jpg|js|png|txt|svg|woff|woff2|ttf|map|json|webp)$)([^.]+$)/>"
+    source = "</^[^.]+$|\\.(?!(css|gif|ico|jpg|js|png|txt|svg|woff|woff2|ttf|map|json|webp|html)$)([^.]+$)/>"
     target = "/index.html"
     status = "200"
   }

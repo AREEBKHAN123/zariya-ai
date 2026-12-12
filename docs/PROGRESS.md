@@ -1,36 +1,30 @@
 ZARIYA AI - PROGRESS + TEST GUIDE
-Last update: 2026-12-12 04:10 PKT (Areeb's session: WhatsApp, sign-in, new UI, live code merged)
+Last update: 2026-12-12 07:00 PKT (Areeb's session: deployed, pushed)
 Submission deadline: Sat 12 Dec, 09:00 PKT (slides, video and submission deferred by Yaseen for now)
 PRIVATE FILE: it holds access keys and ERP passwords. Do not share it or put it in GitHub.
 (The repo copy docs/PROGRESS.md has the keys removed.)
 
 ######################################################################################
-#  0. NEW TONIGHT (Areeb) - BUILT AND TESTED LOCALLY, NOT DEPLOYED, NOT PUSHED
+#  0. 2026-12-12 (Areeb's session) - DEPLOYED TO AWS, PUSHED TO GITHUB
 ######################################################################################
-DECISIONS WAITING:
- a) BLOCKER SOLVED 04:00 PKT: the live Switch + bridges code was copied out of the unseen-worker Lambda into git
-    (commit 6e5831d) and merged with Areeb's work (83eb700). 86 tests pass. The unseen-bridges schedule
-    (every 15 min) is now in Terraform, so an apply no longer deletes it. Yaseen: if you have Switch work that
-    was NOT deployed yet, push it; otherwise nothing is lost. Local only: not pushed, not deployed.
- b) OK to terraform apply? Plan = 6 add (Cognito pool + client + admin group, WhatsApp secret),
-    6 change (Lambda code + env, IAM read on the WhatsApp secret, CloudFront TLS 1.2 minimum), 0 destroy. Cost: ~0.
- c) OK to deploy the new React UI to Amplify (python scripts/deploy_web.py)?
- d) Meta developer account for the free WhatsApp test number: who creates it? (docs/WHATSAPP_SETUP.md, ~20 min)
+LIVE NOW: https://main.dmu9vgoho7rgs.amplifyapp.com (new React screens; old screens: python scripts/deploy_web.py --legacy)
+ - Yaseen's unpushed Zariya Switch + bridges code was copied from the live Lambda into git (6e5831d) and merged.
+ - terraform apply 06:0x PKT: Cognito sign-in (pool us-east-1_fZC3gDLui), WhatsApp secret unseen/platform/whatsapp,
+   Lambdas with the merged code; bridges schedule kept in Terraform; 0 destroyed.
+ - Amplify: SPA rewrite rule (deep links like /team work), privacy page /privacy.html (needed to publish the Meta app).
+ - WhatsApp: Meta app "Unseen" (test number +1 555-629-5393) keys are in the secret; webhook verified; the app is
+   subscribed to the WhatsApp account. Meta delivers real messages only after the Meta app is PUBLISHED (Areeb doing it).
+ - Smoke test on live: health, demo session, insights, recovery, team, settings, bridges, whatsapp status all 200.
 
-DONE:
- - Real WhatsApp bot (Meta Cloud API, free test number): one number for all businesses, phones linked with
-   "LINK 123456", staff entries + parchi photos -> drafts, owner gets Approve/Reject buttons on WhatsApp,
-   owner questions + "report"/"pending"/"reminders" commands, signed webhook, retries de-duplicated.
-   Customer reminders go where the owner chooses (in-app default / own phone as test / customer).
- - App sign-in (Amazon Cognito): sign up with email, confirm code, forgot password, create a business or join
-   with an invite code; roles owner/staff; platform admin group. Access keys and the demo button still work.
- - New UI (React): sign-in, Aaj ka khata home, WhatsApp inbox + phone simulator, Migrate + X-ray, Ask, Leakage &
-   credit, Udhaar recovery + Subah ki report, ERPs connect, Team & numbers, Settings, Audit + guardrails, Admin.
- - Bug fix: "Rashid ko 10 Dalda ... 2000 cash mila" no longer becomes rate 2000.
- - Tests: 86 pass (11 new for sign-in and WhatsApp). Terraform validated; plan reviewed.
-
-TRY IT LOCALLY: .venv/Scripts/python scripts/dev_server.py -> http://localhost:8787
- (sign in with any email; or open http://localhost:8787/#key=dev for the demo business)
+KNOWN / OPEN:
+ a) New self-service businesses have no ERP connected: the hosted Odoo/ERPNext are per demo business (own Odoo db,
+    own ERPNext site). The ERPs page now says so and offers Connect. Hosting one for a new business = manual setup.
+ b) Bedrock: the two Claude Opus model ids answer "not found" in this account; every call falls back to Nova Pro.
+    Same before and after the deploy. Fix: enable model access or change ZARIYA_MODELS_STRONG.
+ c) Areeb's account needs the platform_admin group (one CLI command, waiting for his approval).
+ d) Submission package (video, description, team, tracks) - not done.
+ e) Yaseen: if you have Switch work that was never deployed, push it and tell Areeb.
+ f) After judging: stop the ERP host (t3.xlarge, about $4/day)? Owner decision.
 
 ######################################################################################
 #  1. WAITING FOR YASEEN

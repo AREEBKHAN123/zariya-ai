@@ -73,7 +73,7 @@ Short record of *why* things are the way they are. Newest first.
 - Anthropic use-case form: skipped by Yaseen; Nova Pro stays the model.
 - **Planned, not built:** "Zariya Switch" ERP-to-ERP migration + integration, `docs/PLAN_V4_ERP_TO_ERP.md`. Wait for Yaseen's "proceed" after he tests.
 
-## 2026-12-11 late: WhatsApp, sign-in, new UI (Areeb's session) - NOT deployed
+## 2026-12-11 late: WhatsApp, sign-in, new UI (Areeb's session) - deployed 2026-12-12, see below
 - Built and tested locally only (86 tests). Nothing applied or deployed, nothing pushed.
 - **Blocker found:** the live Lambdas (updated 21:22 PKT) run code that is **not in GitHub**: `switch.py` (Zariya Switch),
   dual-run bridges (`/api/bridges`, schedule `unseen-bridges` every 15 min), and adapter/reconcile changes (~700 lines).
@@ -84,3 +84,15 @@ Short record of *why* things are the way they are. Newest first.
   The plan also tightens the CloudFront minimum TLS to TLSv1.2_2021 (drift).
 - To go live after the merge: build Lambda, plan, apply; `python scripts/deploy_web.py`; create a first admin with
   `aws cognito-idp admin-add-user-to-group --group-name platform_admin`; fill the WhatsApp secret (docs/WHATSAPP_SETUP.md).
+
+## 2026-12-12 morning: deployed (Areeb approved)
+- Live Lambda code had Switch + bridges work not in git; recovered from the function package (6e5831d), merged (83eb700).
+  Rule kept: before any deploy, check the live Lambda code is in git.
+- terraform apply: Cognito pool `us-east-1_fZC3gDLui` / client `73g3qipeh1s28p7u8kkcaggrv2`, group `platform_admin`;
+  secret `unseen/platform/whatsapp` filled (Meta test number +1 555-629-5393, phone number id 1495834216945524,
+  WABA 1163363612954293, app "Unseen" subscribed to the WABA). `aws_scheduler_schedule.daily["bridges"]` is in code.
+- Amplify: SPA rewrite rule (regex; `.html` files served as files), new React UI live, `/privacy.html` for Meta app publishing.
+- Meta delivers real inbound messages only when the Meta app is published (Live mode).
+- New self-service businesses have no hosted ERP (hosted Odoo db / ERPNext site exist per demo business only).
+- Bedrock: the Claude Opus ids in ZARIYA_MODELS_STRONG return ResourceNotFound in this account; calls fall back to Nova Pro.
+- Local dev: `scripts/dev_server.py` reads gitignored `.env.whatsapp` (ZARIYA_WA_*) for a local WhatsApp test.

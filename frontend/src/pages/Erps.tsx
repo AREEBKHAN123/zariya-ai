@@ -52,8 +52,10 @@ function Card({ e }: { e: Erp }) {
       {e.status_note && <p className="mt-2 text-sm text-ink-2">{e.status_note}</p>}
       <div className="mt-auto flex flex-wrap gap-2 pt-4">
         {on && <button className="btn btn-quiet btn-sm" disabled={!!busy} onClick={test}>{busy === "test" && <span className="spin" />}Test connection</button>}
-        {can("settings") && !e.self_hosted && <button className="btn btn-quiet btn-sm" onClick={() => setOpen(!open)} aria-expanded={open}>{on ? "Update login" : "Connect"}</button>}
-        {e.self_hosted && <span className="text-xs text-muted">Hosted by Zariya for the demo.</span>}
+        {can("settings") && !(e.self_hosted && on) && <button className="btn btn-quiet btn-sm" onClick={() => setOpen(!open)} aria-expanded={open}>{on ? "Update login" : "Connect"}</button>}
+        {e.self_hosted && (on
+          ? <span className="text-xs text-muted">Hosted by Zariya for this business.</span>
+          : <span className="text-xs text-muted">Zariya's hosted copy is set up for the demo businesses only. Connect your own server, or try it in the demo shop.</span>)}
       </div>
       {open && (
         <form onSubmit={save} className="mt-4 space-y-3 border-t border-line-2 pt-4">
