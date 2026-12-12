@@ -1,8 +1,9 @@
-import { useEffect, useState, type FormEvent } from "react";
+﻿import { useEffect, useState, type FormEvent } from "react";
 import { confirmPassword, confirmSignUp, forgotPassword, loadAuthConfig, resendCode, signIn, signUp, useKey, type AuthConfig } from "../lib/auth";
 import { Wordmark } from "../components/Shell";
 import { ErrorNote, Seg } from "../components/ui";
 import { useSession } from "../session";
+import { EntryScene, Explainer } from "../components/Landing";
 
 type Step = "signin" | "signup" | "confirm" | "forgot" | "reset";
 
@@ -60,22 +61,17 @@ export default function SignIn() {
   }
 
   return (
-    <div className="grid min-h-screen lg:grid-cols-[1.05fr_1fr]">
+    <div>
+    <div className="grid lg:min-h-screen lg:grid-cols-[1.05fr_1fr]">
       <section className="relative flex flex-col overflow-hidden bg-ink px-8 py-10 text-white lg:min-h-screen lg:px-14">
         <Wordmark light />
-        <div className="my-auto max-w-lg py-14">
+        <div className="mt-auto max-w-lg pt-14">
           <h1 className="font-display text-[2.6rem] font-bold leading-[1.05] tracking-tight lg:text-[3.3rem]">WhatsApp aur Excel se ERP tak.</h1>
           <p className="mt-5 max-w-md text-lg text-white/75">
             Zariya reads your chats, khata sheets and parchis, cleans them, and writes them into a real ERP. Your staff keep using WhatsApp. Nothing reaches the ERP until you approve it.
           </p>
         </div>
-        {/* a ledger fragment: the one thing every shop already knows */}
-        <div aria-hidden="true" className="relative mt-12 max-w-md rotate-[-1.2deg] rounded-[3px] bg-[#fffdf8] p-4 pl-12 text-ink shadow-xl">
-          <span className="absolute bottom-3 left-8 top-3 w-[1.5px] bg-khata/60" />
-          {[["Rashid bhai ko 10 Dalda diye", "Rs 15,000"], ["Haji Akram se wasooli", "Rs 20,000"], ["Bilal Store, 2 ctn chai", "Rs 9,400"]].map(([a, b]) => (
-            <div key={a} className="flex justify-between border-b border-[#e4ecf3] py-1.5 text-sm last:border-0"><span>{a}</span><span className="num font-semibold">{b}</span></div>
-          ))}
-        </div>
+        <EntryScene />
       </section>
 
       <section className="flex items-center justify-center px-6 py-12">
@@ -116,7 +112,7 @@ export default function SignIn() {
               </div>
             </>
           ) : (
-            <p className="mt-3 text-sm text-muted">{cfg ? "Accounts are not switched on for this deployment yet. Try the demo, or use an access key." : "Loading…"}</p>
+            <p className="mt-3 text-sm text-muted">{cfg ? "Accounts are not switched on for this deployment yet. Try the demo, or use an access key." : "Loadingâ€¦"}</p>
           )}
 
           <div className="mt-8 border-t border-line pt-6">
@@ -133,6 +129,8 @@ export default function SignIn() {
           </div>
         </div>
       </section>
+    </div>
+    <Explainer onDemo={() => demo()} busy={demoBusy} />
     </div>
   );
 }

@@ -97,3 +97,18 @@
   .chart-mark { fill: var(--color-green); }
   .chart-row:hover .chart-mark { fill: #0b7653; }
 }
+
+/* sign-in scene: message types in, draft appears, owner approves, ERP confirms (10 s loop) */
+.scene-msg, .scene-draft, .scene-done { animation: 10s ease-in-out infinite both; }
+.scene-msg { animation-name: scene-msg; }
+.scene-draft { animation-name: scene-draft; }
+.scene-done { animation-name: scene-done; }
+.scene-approve { animation: scene-press 10s ease-in-out infinite; }
+.scene .type { display: inline-block; overflow: hidden; white-space: nowrap; animation: scene-type 10s steps(40, end) infinite; }
+@keyframes scene-msg { 0% { opacity: 0; transform: translateY(10px); } 5%, 92% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+@keyframes scene-type { 0%, 4% { max-width: 0; } 24%, 100% { max-width: 22rem; } }
+@keyframes scene-draft { 0%, 28% { opacity: 0; transform: translateY(14px) scale(.98); } 36%, 92% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+@keyframes scene-press { 0%, 56% { transform: none; box-shadow: none; } 60% { transform: scale(.94); box-shadow: 0 0 0 6px rgb(20 185 129 / .35); } 64%, 100% { transform: none; box-shadow: none; } }
+@keyframes scene-done { 0%, 64% { opacity: 0; transform: translateY(6px); } 70%, 92% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .scene-msg, .scene-draft, .scene-done { opacity: 1 !important; transform: none !important; } .scene .type { max-width: none !important; } }
+@media (max-width: 480px) { .scene .type { white-space: normal; max-width: none !important; animation: none; } }
