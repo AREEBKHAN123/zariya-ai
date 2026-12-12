@@ -190,12 +190,10 @@ SaaS per business location: a one-time migration fee plus a monthly sync and Ask
 
 ## Team
 
-| | Role |
-|---|---|
-| **Areeb Khan** ([@AREEBKHAN123](https://github.com/AREEBKHAN123)) | WhatsApp bot, sign-in (Cognito), the web app UI, AWS deployment, pitch |
-| **Yaseen** ([@mindofyaseen](https://github.com/mindofyaseen)) | Product owner, core platform: migration engine, ERP adapters, AWS infrastructure |
+- **Areeb Khan** ([@AREEBKHAN123](https://github.com/AREEBKHAN123))
+- **Yaseen** ([@mindofyaseen](https://github.com/mindofyaseen))
 
-Built together for AWSome Build Hackathon 1.0 at GIKI.
+Built for AWSome Build Hackathon 1.0 at GIKI.
 
 ## Code reuse disclosure
 
